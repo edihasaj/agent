@@ -16,7 +16,8 @@ directories are kept.
 Options:
   --check            report drift without changing files
   --public-only      ignore the sibling private manager repo
-  --registry NAME    shared | claude | codex | cursor; repeat to select several
+  --registry NAME    shared | claude | codex | cursor | antigravity; repeat to
+                     select several
                      (codex expands to every discovered profile)
 
 Environment overrides:
@@ -25,6 +26,8 @@ Environment overrides:
   CLAUDE_SKILLS_HOME    Claude registry (default: ~/.claude/skills)
   CURSOR_SKILLS_HOME    Cursor registry (default: ~/.cursor/skills)
   CLAUDE_COMMANDS_HOME  Claude commands (default: ~/.claude/commands)
+  ANTIGRAVITY_HOME      Antigravity config (default: ~/.gemini/config); skills go
+                        to <home>/skills and commands to <home>/workflows
 EOF
 }
 
@@ -49,6 +52,9 @@ private_root="${PRIVATE_SKILLS_ROOT:-$repo_root/../manager/skills}"
 neutral_root="${AGENT_SKILLS_HOME:-$HOME/.agents/skills}"
 claude_root="${CLAUDE_SKILLS_HOME:-$HOME/.claude/skills}"
 cursor_root="${CURSOR_SKILLS_HOME:-$HOME/.cursor/skills}"
+# Antigravity CLI (agy) reads global skills from ~/.gemini/config/skills/<name>/SKILL.md
+# and global workflows, its slash commands, from ~/.gemini/config/workflows/<name>.md.
+antigravity_home="${ANTIGRAVITY_HOME:-$HOME/.gemini/config}"
 
 # Codex discovers skills only from "$CODEX_HOME/skills" and prompts only from
 # "$CODEX_HOME/prompts"; it does not read the neutral registry. Each profile is
@@ -69,8 +75,9 @@ done
 #   - A runtime that reads the neutral ~/.agents/skills needs no entry.
 
 if [[ "${#selected_registries[@]}" -eq 0 ]]; then
-  selected_registries=(shared claude codex cursor)
+  selected_registries=(shared claude codex cursor antigravity)
 fi
+use_antigravity=0
 
 registry_roots=()
 registry_names=()
@@ -82,6 +89,8 @@ for registry_name in "${selected_registries[@]}"; do
     shared) resolved_names=(shared); resolved_roots=("$neutral_root"); use_shared=1 ;;
     claude) resolved_names=(claude); resolved_roots=("$claude_root") ;;
     cursor) resolved_names=(cursor); resolved_roots=("$cursor_root") ;;
+    antigravity)
+      resolved_names=(antigravity); resolved_roots=("$antigravity_home/skills"); use_antigravity=1 ;;
     codex)
       for codex_home in ${codex_homes+"${codex_homes[@]}"}; do
         resolved_names+=("codex:${codex_home##*/}")
@@ -117,6 +126,7 @@ command_targets=("${CLAUDE_COMMANDS_HOME:-$HOME/.claude/commands}")
 for codex_home in ${codex_homes+"${codex_homes[@]}"}; do
   command_targets+=("$codex_home/prompts")
 done
+[[ "$use_antigravity" -eq 1 ]] && command_targets+=("$antigravity_home/workflows")
 
 source_roots=("$public_root")
 if [[ "$include_private" -eq 1 && -d "$private_root" ]]; then
