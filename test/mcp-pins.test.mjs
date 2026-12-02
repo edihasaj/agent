@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import test from "node:test";
 
 // The pins live in two files: agent-mcp for per-profile packages, and the
@@ -25,6 +27,29 @@ test("every npm package a launcher runs carries an exact version", () => {
       assert.match(spec, /@\d+\.\d+\.\d+$/, `${path}: unpinned package ${spec}`);
     }
   }
+});
+
+test("Chrome MCP prepare uses help and check leaves a missing cache untouched", (t) => {
+  const cache = mkdtempSync("/tmp/agent-chrome-mcp-");
+  t.after(() => rmSync(cache, { recursive: true, force: true }));
+  const marker = join(cache, "invocations");
+  const env = { ...process.env, AGENT_MCP_PKG_ROOT: cache, CHROME_MCP_TEST_MARKER: marker };
+  const launch = (...args) => spawnSync("bin/agent-mcp", ["chrome-devtools", ...args], {
+    env, encoding: "utf8",
+  });
+  assert.equal(launch("--check").status, 1);
+  assert.equal(existsSync(marker), false);
+
+  const pin = readFileSync("scripts/agent-mcp", "utf8").match(/chrome_package=(chrome-devtools-mcp@\d+\.\d+\.\d+)/)[1];
+  const entry = join(cache, pin, "node_modules", ".bin", "chrome-devtools-mcp");
+  mkdirSync(dirname(entry), { recursive: true });
+  writeFileSync(entry, 'require("node:fs").appendFileSync(process.env.CHROME_MCP_TEST_MARKER, process.argv[2] + "\\n");\n', { mode: 0o755 });
+
+  assert.equal(launch("--check").status, 0);
+  assert.equal(existsSync(marker), false);
+  assert.equal(launch("--prepare").status, 0);
+  assert.equal(launch().status, 0);
+  assert.equal(readFileSync(marker, "utf8"), "--help\n--autoConnect\n");
 });
 
 test("public agent setup has no duplicate MCP manifest", () => {

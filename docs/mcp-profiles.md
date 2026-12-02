@@ -25,6 +25,32 @@ owned launcher. Keep secrets in machine-local environment files, never Git.
 - `guiport` -> `guiport serve --mcp`
 - `1password` -> the macOS 1Password `1password-mcp` binary (on-demand; interactive Environments fallback)
 
+### Signed-in Chrome
+
+Prepare the pinned launcher with `./scripts/setup-macos.sh --chrome-devtools`
+or `./scripts/setup-linux.sh --chrome-devtools`. Add `--check` to verify the
+cache. The installer also leaves the launcher available under `bin/` for
+on-demand use.
+
+1. In Chrome 144 or newer, open `chrome://inspect/#remote-debugging` and enable
+   **Allow remote debugging for this browser instance**. Approve Chrome's
+   connection prompt when it appears. This works in the running browser.
+2. Start Codex with the MCP for one session when you need the signed-in browser:
+
+   ```bash
+   codex -c "mcp_servers.chrome-devtools.command=\"$HOME/Projects/agent/bin/agent-mcp\"" \
+     -c 'mcp_servers.chrome-devtools.args=["chrome-devtools"]'
+   ```
+
+3. List pages once, select the relevant tab with `bringToFront: false`, and
+   reuse the same MCP connection. Open new tabs with `background: true` to keep
+   the user's current tab in focus.
+
+If `abx live` reports `Cannot reach Chrome` and `DevToolsActivePort` exists,
+Chrome may be exposing only its consent-based debugging WebSocket. Use the
+`--autoConnect` launcher above for that session. The dedicated `chrome-agent`
+profile exposes the HTTP discovery endpoint used by `abx live`.
+
 ## Never launch a stdio server through `npx`
 
 Node profiles install a pinned version once into `~/.cache/agent-mcp/pkgs/`

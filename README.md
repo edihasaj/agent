@@ -31,6 +31,9 @@ macOS and Linux entry points also install `abx` when needed and link
 `bin/committer` into `~/.local/bin/committer`. Re-running setup is safe; use
 `--check` to report drift without changing machine state.
 
+For signed-in Chrome work, add `--chrome-devtools` to the macOS or Linux
+setup command to prepare the optional MCP. The [Chrome setup guide](docs/mcp-profiles.md#signed-in-chrome) covers browser approval and session-scoped use.
+
 ## Layout
 
 - `AGENTS.MD` — shared working rules

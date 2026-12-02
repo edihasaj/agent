@@ -39,7 +39,19 @@ fi
 
 case "$PROFILE" in
   chrome-devtools)
-    exec_npm_bin chrome-devtools-mcp@1.7.0 chrome-devtools-mcp --autoConnect
+    chrome_package=chrome-devtools-mcp@1.7.0
+    chrome_bin=chrome-devtools-mcp
+    case "${2:-}" in
+      --check)
+        if [[ ! -x "$(mcp_npm_entry "$chrome_package" "$chrome_bin")" ]]; then
+          echo "missing: Chrome DevTools MCP; rerun setup with --chrome-devtools and without --check" >&2
+          exit 1
+        fi
+        ;;
+      --prepare) CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS=1 exec_npm_bin "$chrome_package" "$chrome_bin" --help >/dev/null ;;
+      "") exec_npm_bin "$chrome_package" "$chrome_bin" --autoConnect ;;
+      *) echo "usage: agent-mcp chrome-devtools [--prepare|--check]" >&2; exit 2 ;;
+    esac
     ;;
 
   recall)

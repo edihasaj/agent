@@ -5,6 +5,7 @@ mode="sync"
 include_private=1
 all_clis=0
 headless=0
+chrome_devtools=0
 expected_platform=""
 requested_clis=()
 supported_clis=(codex claude opencode gemini)
@@ -15,7 +16,7 @@ export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"
 
 usage() {
   cat <<'EOF'
-usage: setup-agent.sh [--check] [--public-only] [--headless] [--all-clis] [--cli NAME]...
+usage: setup-agent.sh [--check] [--public-only] [--headless] [--chrome-devtools] [--all-clis] [--cli NAME]...
 
 Configure shared instructions, skills, and MCPs for the CLIs found on PATH.
 By default, only detected CLIs are configured. Re-running is safe.
@@ -24,6 +25,7 @@ Options:
   --check          report drift without changing files
   --public-only    skip private skills and instruction overlays from ../manager
   --headless       remove browser/GUI MCPs that need a local desktop
+  --chrome-devtools  prepare the optional Chrome DevTools MCP launcher for on-demand use
   --all-clis       configure every supported CLI, installed or not
   --cli NAME       configure one CLI explicitly; repeat for multiple CLIs
   -h, --help       show this help
@@ -37,6 +39,7 @@ while [[ $# -gt 0 ]]; do
     --check) mode="check" ;;
     --public-only) include_private=0 ;;
     --headless) headless=1 ;;
+    --chrome-devtools) chrome_devtools=1 ;;
     --all-clis) all_clis=1 ;;
     --cli)
       [[ $# -ge 2 ]] || { echo "error: --cli requires a value" >&2; exit 2; }
@@ -127,6 +130,13 @@ fi
 abx_args=(--platform "$platform")
 [[ "$mode" == "check" ]] && abx_args+=(--check)
 "$repo_root/scripts/install/abx.sh" "${abx_args[@]}"
+
+if [[ "$chrome_devtools" -eq 1 ]]; then
+  chrome_devtools_action=--prepare
+  [[ "$mode" == "check" ]] && chrome_devtools_action=--check
+  "$repo_root/bin/agent-mcp" chrome-devtools "$chrome_devtools_action"
+  echo "Chrome DevTools MCP ready for on-demand use: docs/mcp-profiles.md"
+fi
 
 printf 'Agent setup: platform=%s mode=%s\n' "$platform" "$mode"
 if [[ "${#selected_clis[@]}" -gt 0 ]]; then

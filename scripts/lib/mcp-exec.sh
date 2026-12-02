@@ -43,6 +43,11 @@ load_npx() {
   fi
 }
 
+mcp_npm_entry() {
+  local spec="$1" bin="$2"
+  printf '%s/%s/node_modules/.bin/%s\n' "$PKG_ROOT" "${spec//[^A-Za-z0-9._@-]/_}" "$bin"
+}
+
 # exec_npm_bin <pkg@version> <bin-name> [args...]
 #
 # Do NOT use `npx -y` for stdio MCP servers. npx runs the package under an
@@ -59,8 +64,9 @@ exec_npm_bin() {
   local spec="$1" bin="$2"
   shift 2
 
-  local root="$PKG_ROOT/${spec//[^A-Za-z0-9._@-]/_}"
-  local entry="$root/node_modules/.bin/$bin"
+  local entry root
+  entry="$(mcp_npm_entry "$spec" "$bin")"
+  root="${entry%/node_modules/.bin/*}"
 
   if [[ ! -e "$entry" ]]; then
     load_npx
