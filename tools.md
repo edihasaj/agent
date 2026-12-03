@@ -48,6 +48,28 @@ It runs the repository's own `docs:list` script with its package manager when
 present, otherwise its `bin/docs-list`, otherwise lists `docs/` with
 `read_when` hints. If there is no `docs/`, it reports that and exits 0.
 
+## Heavy test runs (`gate-slot`)
+
+`gate-slot` (`bin/gate-slot`, linked into `~/.local/bin`) limits how many heavy
+commands run at once on one machine. Wrap full gates, whole test suites,
+Playwright runs and long builds on macbook-server and the Mac Studio:
+
+```sh
+gate-slot -- pnpm gate
+gate-slot --label "oktapod full test" -- pnpm test
+gate-slot --status        # who holds each slot and for how long
+```
+
+- The limit comes from `--slots`, then `GATE_SLOTS`, then
+  `~/.config/gate-slots/slots`, then one slot per six CPU cores. macbook-server
+  is set to 2 and the Studio to 3.
+- A waiting command prints which gates hold the slots once a minute.
+- Slots are kernel file locks in `~/.local/state/gate-slots`, so a crashed holder
+  frees its slot immediately.
+- A command already inside a slot (`GATE_SLOT_HELD`) runs directly, so nested
+  gates do not deadlock.
+- Exit status is the command's own; 125 means `gate-slot` itself failed.
+
 ## Web search
 
 `agent-search` is the shared entry point for agent web research. It delegates

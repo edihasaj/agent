@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-03
+
+- Add `gate-slot`, which limits how many heavy commands (full gates, whole test
+  suites, Playwright runs and long builds) run at once on one machine. Many
+  parallel agent gates pushed macbook-server's load above 200 on 2 December 2026
+  and stalled CI for every repository. On macOS, `nice` and QoS clamps did not
+  change CPU share in a saturation test, so the only reliable control is how
+  many heavy jobs run at once. `AGENTS.MD` now asks agents to use it on
+  macbook-server and the Mac Studio.
+
 ## 2026-10-06
 
 - Add the `store-console` skill for the Google Play Console and App Store

@@ -90,6 +90,7 @@ elsewhere; a duplicate drifts and then breaks silently.
 ## Build / Test
 - Prefer end-to-end verification; if blocked, say what’s missing.
 - Before handoff: run full gate (lint/typecheck/tests/docs).
+- On macbook-server and the Mac Studio, start full gates, whole test suites, Playwright runs, and long builds through `gate-slot -- <command>` (for example `gate-slot -- pnpm gate`). It waits until fewer than the host's limit are running, then runs the command and keeps its exit status. Many parallel gates pushed macbook-server's load above 200 and stalled CI for every repository on 2 December 2026. `nice` does not help on macOS. Use `gate-slot --status` to see what holds the slots. Single test files and lint runs do not need it.
 - CI red: `gh run list/view`, rerun, fix, push, repeat til green.
 - Keep it observable (logs, panes, tails, MCP/browser tools).
 - Release: read `docs/RELEASING.md` (or find best checklist if missing).

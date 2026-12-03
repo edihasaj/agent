@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Run a heavy command only when this machine has a free gate slot.
+
+Usage:
+  gate-slot [--label TEXT] [--slots N] -- COMMAND [ARG]...
+  gate-slot --status
+
+Full gates, whole test suites and long builds started by agents on the same
+host (macbook-server, the Mac Studio) used to run all at once. On 2 December
+2026 that pushed macbook-server to a load average above 200, starved the CI
+runner VM and stalled CI for every repository. macOS gives `nice` and QoS
+clamps no useful effect on busy CPU-bound work, so the only reliable control is
+how many heavy jobs run at the same time.
+
+Each slot is an advisory lock on ~/.local/state/gate-slots/slot-K.lock. The
+kernel releases it when the holder exits or dies, so a crashed gate never leaks
+a slot. The slot count comes from --slots, then $GATE_SLOTS, then
+~/.config/gate-slots/slots, then one slot per six CPU cores (at least one).
+A command already running inside a slot ($GATE_SLOT_HELD) runs directly, so a
+gate that calls another wrapped gate cannot deadlock. The exit status is the
+command's own; 125 means gate-slot itself failed.
+"""
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import time
+from typing import List, Optional, Tuple
+
+POLL_SECONDS = 2.0
+NOTICE_SECONDS = 60.0
+
+
+def state_dir() -> Path:
+    return Path(os.environ.get("GATE_SLOT_DIR") or Path.home() / ".local/state/gate-slots")
+
+
+def slot_count(explicit: Optional[int]) -> int:
+    if explicit:
+        return explicit
+    for raw in (os.environ.get("GATE_SLOTS"), read_config()):
+        if raw and raw.strip().isdigit() and int(raw.strip()) > 0:
+            return int(raw.strip())
+    return max(1, (os.cpu_count() or 1) // 6)
+
+
+def read_config() -> Optional[str]:
+    try:
+        return (Path.home() / ".config/gate-slots/slots").read_text()
+    except OSError:
+        return None
+
+
+def try_acquire(directory: Path, slots: int) -> Optional[Tuple[int, int]]:
+    """Returns (slot, locked file descriptor) for the first free slot, or None."""
+    for slot in range(1, slots + 1):
+        fd = os.open(directory / f"slot-{slot}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            continue
+        return slot, fd
+    return None
+
+
+def holders(directory: Path, slots: int) -> List[dict]:
+    """Slots whose lock is held, with what their holder recorded."""
+    held = []
+    for slot in range(1, slots + 1):
+        path = directory / f"slot-{slot}.lock"
+        if not path.exists():
+            continue
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            continue
+        except OSError:
+            pass
+        finally:
+            os.close(fd)
+        try:
+            info = json.loads((directory / f"slot-{slot}.json").read_text())
+        except (OSError, ValueError):
+            info = {}
+        held.append({"slot": slot, **info})
+    return held
+
+
+def describe(entry: dict) -> str:
+    minutes = int((time.time() - float(entry.get("started", time.time()))) // 60)
+    return f"slot {entry['slot']}: {entry.get('label', '?')} (pid {entry.get('pid', '?')}, {minutes} min)"
+
+
+def parse(argv: List[str]) -> Tuple[Optional[int], Optional[str], bool, List[str]]:
+    slots, label, status = None, None, False
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        if arg == "--":
+            return slots, label, status, argv[index + 1:]
+        if arg == "--status":
+            status = True
+        elif arg in ("--slots", "--label") and index + 1 < len(argv):
+            value = argv[index + 1]
+            if arg == "--slots":
+                if not value.isdigit() or int(value) < 1:
+                    raise ValueError("--slots needs a positive number")
+                slots = int(value)
+            else:
+                label = value
+            index += 1
+        elif arg in ("-h", "--help"):
+            print(__doc__)
+            sys.exit(0)
+        else:
+            return slots, label, status, argv[index:]
+        index += 1
+    return slots, label, status, []
+
+
+def main(argv: List[str]) -> int:
+    try:
+        explicit, label, status, command = parse(argv)
+    except ValueError as error:
+        print(f"gate-slot: {error}", file=sys.stderr)
+        return 125
+    directory = state_dir()
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    slots = slot_count(explicit)
+    if status:
+        held = holders(directory, slots)
+        print(f"{len(held)} of {slots} gate slots busy")
+        for entry in held:
+            print("  " + describe(entry))
+        return 0
+    if not command:
+        print("gate-slot: missing command; usage: gate-slot [--label TEXT] -- COMMAND", file=sys.stderr)
+        return 125
+    if os.environ.get("GATE_SLOT_HELD"):
+        os.execvp(command[0], command)
+    label = label or f"{os.path.basename(os.getcwd())}: {' '.join(command)[:80]}"
+    waited, last_notice = time.time(), 0.0
+    acquired = try_acquire(directory, slots)
+    while acquired is None:
+        now = time.time()
+        if now - last_notice >= NOTICE_SECONDS:
+            busy = "; ".join(describe(entry) for entry in holders(directory, slots))
+            print(f"gate-slot: all {slots} slots busy ({busy}); waiting", file=sys.stderr, flush=True)
+            last_notice = now
+        time.sleep(POLL_SECONDS)
+        acquired = try_acquire(directory, slots)
+    slot, fd = acquired
+    if time.time() - waited > POLL_SECONDS:
+        print(f"gate-slot: got slot {slot} after {int(time.time() - waited)}s", file=sys.stderr, flush=True)
+    info = {"pid": os.getpid(), "label": label, "cwd": os.getcwd(), "started": time.time()}
+    (directory / f"slot-{slot}.json").write_text(json.dumps(info))
+    environment = {**os.environ, "GATE_SLOT_HELD": str(slot)}
+    try:
+        child = subprocess.Popen(command, env=environment, start_new_session=True)
+    except OSError as error:
+        print(f"gate-slot: cannot run {command[0]}: {error}", file=sys.stderr)
+        return 125
+
+    def forward(signum, _frame):
+        try:
+            os.killpg(child.pid, signum)
+        except ProcessLookupError:
+            pass
+
+    for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(signum, forward)
+    code = child.wait()
+    os.close(fd)
+    return 128 - code if code < 0 else code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
