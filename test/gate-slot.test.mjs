@@ -90,3 +90,12 @@ test("keeps the command's exit status and reports busy slots", async (context) =
   assert.match(status.stdout, /^1 of 3 gate slots busy\n {2}slot 1: wieldr gate \(pid \d+, 0 min\)/u);
   assert.equal(ended.code, 143);
 });
+
+test("runs from a working directory that was deleted", (context) => {
+  const { root, env } = setup(context);
+  const result = spawnSync("/bin/sh", ["-c",
+    `mkdir "${root}/gone" && cd "${root}/gone" && rmdir "${root}/gone" && exec "${gateSlot}" --slots 1 -- /usr/bin/true`],
+    { env, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stderr, /FileNotFoundError/);
+});

@@ -125,6 +125,14 @@ def parse(argv: List[str]) -> Tuple[Optional[int], Optional[str], bool, List[str
     return slots, label, status, []
 
 
+def current_directory() -> str:
+    """The working directory, or a marker when it was deleted (tmux started in a removed worktree)."""
+    try:
+        return os.getcwd()
+    except FileNotFoundError:
+        return "(deleted directory)"
+
+
 def main(argv: List[str]) -> int:
     try:
         explicit, label, status, command = parse(argv)
@@ -145,7 +153,7 @@ def main(argv: List[str]) -> int:
         return 125
     if os.environ.get("GATE_SLOT_HELD"):
         os.execvp(command[0], command)
-    label = label or f"{os.path.basename(os.getcwd())}: {' '.join(command)[:80]}"
+    label = label or f"{os.path.basename(current_directory())}: {' '.join(command)[:80]}"
     waited, last_notice = time.time(), 0.0
     acquired = try_acquire(directory, slots)
     while acquired is None:
@@ -159,7 +167,7 @@ def main(argv: List[str]) -> int:
     slot, fd = acquired
     if time.time() - waited > POLL_SECONDS:
         print(f"gate-slot: got slot {slot} after {int(time.time() - waited)}s", file=sys.stderr, flush=True)
-    info = {"pid": os.getpid(), "label": label, "cwd": os.getcwd(), "started": time.time()}
+    info = {"pid": os.getpid(), "label": label, "cwd": current_directory(), "started": time.time()}
     (directory / f"slot-{slot}.json").write_text(json.dumps(info))
     environment = {**os.environ, "GATE_SLOT_HELD": str(slot)}
     try:
