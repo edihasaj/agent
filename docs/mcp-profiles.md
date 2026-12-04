@@ -15,7 +15,8 @@ owned launcher. Keep secrets in machine-local environment files, never Git.
 ## Profiles
 
 - `chrome-devtools` -> `chrome-devtools-mcp@1.7.0 --autoConnect`
-- `recall` -> local Recall app MCP runtime
+- `recall` -> local Recall app MCP runtime (installer-owned; `recall setup --mcp-transport http` points clients at the daemon's shared `http://127.0.0.1:7890/mcp`)
+- `mission-runtime` -> native HTTP to the Studio's shared `http://127.0.0.1:4317/mcp`, only on the Macs in its `hosts` list; token read from `~/.config/mission-runtime/control-token` (`token-file` auth). A Mac other than the Studio also needs the GateFox tunnel named in its `needs` field
 - `zapfeed` -> `mcp-remote@0.1.38` to `https://zapfeed.io/api/mcp`
 - `notion` -> native HTTP to `https://mcp.notion.com/mcp` (global but host-scoped to `macbook-server`; OAuth with dynamic client registration, no API key; log in once per CLI there, e.g. `claude mcp login notion` / `codex mcp login notion`)
 - `miro` -> `mcp-remote@0.1.38` to `https://mcp.miro.com/` (OAuth 2.1 browser login; tokens cached in `~/.mcp-auth`)
@@ -115,6 +116,20 @@ Manifest policy is explicit:
   Autoreview injects the exact server for that run.
 - `external`: preserve an entry owned by its runtime or installer, such as
   Recall or Codex app MCPs.
+
+HTTP auth has two managed forms. `bearer-env` names an environment variable
+(`ZAPFEED_API_KEY`). `token-file` names an owner-only file under the home folder
+(`~/.config/mission-runtime/control-token`); the sync renders Codex
+`http_headers_helper` and Claude `headersHelper` commands that read it on every
+connection, so no token enters client configuration and rotation needs no
+resync. `codex mcp add` cannot set a helper, so the sync writes that one
+`[mcp_servers.NAME]` table itself; an optional `codex` object adds
+`enabled_tools` and `startup_timeout_sec` to it.
+
+A global HTTP server on loopback (`127.0.0.1`, `localhost`) depends on a local
+service or a tunnel. Sync and `--check` print `not-listening: NAME URL` with the
+entry's `needs` text when nothing answers on that port. It is a warning, not a
+failure: the registration is still correct.
 
 Legacy `enabled: false` entries migrate to `on-demand`. Unlike the old behavior,
 they are removed from global configuration instead of silently skipped.

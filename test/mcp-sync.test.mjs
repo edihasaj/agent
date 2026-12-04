@@ -131,3 +131,47 @@ test("check flags unknown enabled global stdio without deleting it", (context) =
   assert.match(result.stderr, /unmanaged-global-stdio: claude\/surprise/);
   assert.match(readFileSync(join(home, ".claude.json"), "utf8"), /surprise/);
 });
+
+test("token-file auth renders a headers helper that reads the file and round-trips through both clients", async (context) => {
+  const { tokenHelper, helperAuth, addCliConfig, tomlStringValue } = await import("../scripts/sync-agent-mcps.mjs");
+  const root = mkdtempSync(join(tmpdir(), "agent-mcp-token-file-"));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const path = join(root, "mcps.json");
+  writeFileSync(path, JSON.stringify({ version: 2, servers: [
+    { name: "mission-runtime", policy: "global", clis: ["codex", "claude"], transport: "http", url: "http://127.0.0.1:4317/mcp", auth: { type: "token-file", path: "~/.config/mission-runtime/control-token" } },
+  ] }));
+  const [server] = loadManifest(path, true);
+  const desired = desiredConfig(server);
+  assert.deepEqual(desired.auth, { type: "token-file", path: "~/.config/mission-runtime/control-token" });
+  const helper = tokenHelper(desired.auth.path);
+  assert.equal(helper, `printf '{"Authorization":"Bearer %s"}' "$(cat "$HOME/.config/mission-runtime/control-token")"`);
+  assert.deepEqual(helperAuth(helper), desired.auth);
+  assert.deepEqual(helperAuth("cat /etc/secret"), { type: "helper" }, "a foreign helper is never taken for a managed one");
+  for (const form of [JSON.stringify(helper), `"""${helper}"""`]) assert.equal(tomlStringValue(form), helper);
+
+  const claude = cliAddArgs("claude", "mission-runtime", desired);
+  assert.deepEqual(claude.slice(0, 5), ["mcp", "add-json", "-s", "user", "mission-runtime"]);
+  assert.ok(sameConfig(normalize(JSON.parse(claude[5])), desired), "the Claude entry reads back as the same token file");
+
+  const codexHome = join(root, "codex");
+  mkdirSync(codexHome);
+  writeFileSync(join(codexHome, "config.toml"), 'model = "x"\n\n[mcp_servers.mission-runtime]\ncommand = "/usr/bin/ssh"\n\n[mcp_servers.mission-runtime.env]\nA = "b"\n\n[mcp_servers.recall]\nurl = "http://127.0.0.1:7890/mcp"\n');
+  const previous = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = codexHome;
+  try { addCliConfig("codex", "mission-runtime", desired, { codex: { startup_timeout_sec: 60 } }); }
+  finally { if (previous === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = previous; }
+  const written = readFileSync(join(codexHome, "config.toml"), "utf8");
+  assert.ok(!written.includes("/usr/bin/ssh") && !written.includes('A = "b"'), "the old table and its sub-table are gone");
+  assert.ok(written.includes('[mcp_servers.recall]\nurl = "http://127.0.0.1:7890/mcp"'), "other servers are kept");
+  assert.ok(written.includes(`http_headers_helper = ${JSON.stringify(helper)}`) && written.includes("startup_timeout_sec = 60"));
+});
+
+test("a token file outside the home folder is refused", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "agent-mcp-token-file-"));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const path = join(root, "mcps.json");
+  writeFileSync(path, JSON.stringify({ version: 2, servers: [
+    { name: "x", policy: "global", clis: ["claude"], transport: "http", url: "http://127.0.0.1:1/mcp", auth: { type: "token-file", path: "/etc/token\"; rm" } },
+  ] }));
+  assert.throws(() => loadManifest(path, true), /invalid token file/);
+});

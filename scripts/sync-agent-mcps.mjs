@@ -99,9 +99,23 @@ function loadManifest(path, required) {
     if (server.auth?.type === "bearer-env" && !/^[A-Z][A-Z0-9_]*$/.test(server.auth.env || "")) {
       throw new Error(`invalid bearer env for ${server.name}: ${path}`);
     }
+    if (server.auth?.type === "token-file" && !tokenFilePath.test(server.auth.path || "")) {
+      throw new Error(`invalid token file for ${server.name}: ${path} (use ~/relative/path)`);
+    }
     names.add(server.name);
   }
   return parsed.servers;
+}
+
+/** A bearer token read from an owner-only file under the home folder, each time the client connects. */
+const tokenFilePath = /^~\/[A-Za-z0-9._/-]+$/;
+function tokenHelper(path) {
+  return `printf '{"Authorization":"Bearer %s"}' "$(cat "$HOME/${path.slice(2)}")"`;
+}
+function helperAuth(helper) {
+  if (typeof helper !== "string" || !helper) return null;
+  const match = /^printf '\{"Authorization":"Bearer %s"\}' "\$\(cat "\$HOME\/([A-Za-z0-9._/-]+)"\)"$/.exec(helper);
+  return match ? { type: "token-file", path: `~/${match[1]}` } : { type: "helper" };
 }
 
 function expand(value) {
@@ -111,7 +125,7 @@ function expand(value) {
 function desiredConfig(server) {
   const auth = server.auth?.type === "bearer-env"
     ? { type: "bearer-env", env: server.auth.env }
-    : null;
+    : server.auth?.type === "token-file" ? { type: "token-file", path: server.auth.path } : null;
   if (server.transport === "http") {
     if (typeof server.url !== "string") throw new Error(`${server.name}: HTTP server missing url`);
     return { transport: "http", url: expand(server.url), ...(auth ? { auth } : {}) };
@@ -150,10 +164,11 @@ function normalize(server) {
       return { transport: "stdio", command: transport.command, args: transport.args || [] };
     }
     const bearer = transport.bearer_token_env_var;
+    const helper = helperAuth(transport.http_headers_helper);
     return {
       transport: "http",
       url: transport.url,
-      ...(bearer ? { auth: { type: "bearer-env", env: bearer } } : {}),
+      ...(bearer ? { auth: { type: "bearer-env", env: bearer } } : helper ? { auth: helper } : {}),
     };
   }
   const type = server.type || server.transport;
@@ -169,12 +184,14 @@ function normalize(server) {
       ? /^Bearer \$\{([A-Z][A-Z0-9_]*)\}$/.exec(authorization)
       : null;
     const bearer = server.bearer_token_env_var;
+    const helper = helperAuth(server.headersHelper || server.http_headers_helper);
     return {
       transport: "http",
       url: server.url,
       ...(match ? { auth: { type: "bearer-env", env: match[1] } }
         : bearer ? { auth: { type: "bearer-env", env: bearer } }
-          : authorization ? { auth: { type: "static" } } : {}),
+          : helper ? { auth: helper }
+            : authorization ? { auth: { type: "static" } } : {}),
     };
   }
   return null;
@@ -187,7 +204,11 @@ function sameConfig(left, right) {
 function currentCliConfig(cli, name) {
   if (cli === "codex") {
     const result = run("codex", ["mcp", "get", name, "--json"], true);
-    return result.status === 0 ? normalize(JSON.parse(result.stdout)) : null;
+    if (result.status !== 0) return null;
+    const config = normalize(JSON.parse(result.stdout));
+    // `codex mcp get --json` redacts a headers helper; read it from the table this script writes.
+    if (config?.auth?.type === "helper") config.auth = helperAuth(codexHelperFromToml(name)) || config.auth;
+    return config;
   }
   if (cli === "claude") {
     return normalize(readJson(join(userHome, ".claude.json")).mcpServers?.[name]);
@@ -250,6 +271,9 @@ function cliAddArgs(cli, name, desired) {
       args = ["mcp", "add", name, "--url", desired.url];
       if (desired.auth?.type === "bearer-env") args.push("--bearer-token-env-var", desired.auth.env);
     }
+    else if (cli === "claude" && desired.auth?.type === "token-file") {
+      args = ["mcp", "add-json", "-s", "user", name, JSON.stringify({ type: "http", url: desired.url, headersHelper: tokenHelper(desired.auth.path) })];
+    }
     else if (cli === "claude") {
       args = ["mcp", "add", "-s", "user", "--transport", "http", name, desired.url];
       if (desired.auth?.type === "bearer-env") {
@@ -264,8 +288,65 @@ function cliAddArgs(cli, name, desired) {
   return args;
 }
 
-function addCliConfig(cli, name, desired) {
+function addCliConfig(cli, name, desired, server = {}) {
+  // `codex mcp add` cannot set a headers helper, so that one table is written directly.
+  if (cli === "codex" && desired.auth?.type === "token-file") return writeCodexHelperConfig(name, desired, server);
   run(cli, cliAddArgs(cli, name, desired));
+}
+
+const tomlString = (value) => JSON.stringify(value);
+function codexConfigPath() { return join(resolve(process.env.CODEX_HOME || join(userHome, ".codex")), "config.toml"); }
+/** One single-line TOML string in any of its four forms, or null. */
+function tomlStringValue(raw) {
+  const unescape = (body) => { try { return JSON.parse(`"${body.replace(/\n/g, "\\n")}"`); } catch { return null; } };
+  if (raw.length >= 6 && raw.startsWith('"""') && raw.endsWith('"""')) return unescape(raw.slice(3, -3).replace(/(?<!\\)"/g, '\\"'));
+  if (raw.length >= 6 && raw.startsWith("'''") && raw.endsWith("'''")) return raw.slice(3, -3);
+  if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) return unescape(raw.slice(1, -1));
+  if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) return raw.slice(1, -1);
+  return null;
+}
+/** The `http_headers_helper` string in `[mcp_servers.NAME]`, or null. */
+function codexHelperFromToml(name) {
+  const path = codexConfigPath();
+  if (!existsSync(path)) return null;
+  let inTable = false;
+  for (const line of readFileSync(path, "utf8").split("\n")) {
+    if (/^\[/.test(line)) inTable = line.trim() === `[mcp_servers.${name}]` || line.trim() === `[mcp_servers."${name}"]`;
+    const match = inTable && /^http_headers_helper\s*=\s*(.+?)\s*$/.exec(line);
+    if (match) return tomlStringValue(match[1]);
+  }
+  return null;
+}
+/** Replaces `[mcp_servers.NAME]` (and its sub-tables) in Codex's config.toml with a streamable HTTP entry using a headers helper. */
+function writeCodexHelperConfig(name, desired, server) {
+  if (!/^[A-Za-z0-9_-]+$/.test(name)) throw new Error(`codex: unsupported MCP name ${name}`);
+  const path = codexConfigPath();
+  const text = existsSync(path) ? readFileSync(path, "utf8") : "";
+  const header = new RegExp(`^\\[mcp_servers\\.(?:"${name}"|${name})(?:\\.[^\\]]+)?\\]\\s*$`);
+  const kept = []; let skipping = false;
+  for (const line of text.split("\n")) {
+    if (/^\[/.test(line)) skipping = header.test(line);
+    if (!skipping) kept.push(line);
+  }
+  const extras = server.codex || {};
+  const block = [`[mcp_servers.${name}]`, `url = ${tomlString(desired.url)}`, `http_headers_helper = ${tomlString(tokenHelper(desired.auth.path))}`,
+    ...(Array.isArray(extras.enabled_tools) ? [`enabled_tools = [${extras.enabled_tools.map(tomlString).join(", ")}]`] : []),
+    ...(Number.isInteger(extras.startup_timeout_sec) ? [`startup_timeout_sec = ${extras.startup_timeout_sec}`] : [])];
+  const next = `${kept.join("\n").replace(/\n+$/, "")}\n\n${block.join("\n")}\n`;
+  const temporary = `${path}.tmp-agent-mcp`;
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(temporary, next, { mode: 0o600 });
+  renameSync(temporary, path);
+}
+
+/** A global HTTP server on this Mac's loopback needs a local service or a tunnel; say so when nothing answers. */
+function loopbackListening(url) {
+  let parsed;
+  try { parsed = new URL(url); } catch { return true; }
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)) return true;
+  const port = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+  const result = spawnSync("/usr/bin/nc", ["-z", "-G", "2", parsed.hostname.replace(/^\[|\]$/g, ""), port], { encoding: "utf8" });
+  return result.error ? true : result.status === 0;
 }
 
 function writeOpenCodeConfig(name, desired) {
@@ -316,6 +397,7 @@ function main() {
   let changed = 0;
   let skipped = 0;
   let warnings = 0;
+  const warnedLoopback = new Set();
 
   for (const cli of selectedClis) {
     if (!executableExists(cli)) {
@@ -371,6 +453,11 @@ function main() {
           process.stdout.write(`removed legacy: ${cli}/${legacyName}\n`);
           changed += 1;
         }
+        if (desired.transport === "http" && !warnedLoopback.has(server.name) && !loopbackListening(desired.url)) {
+          warnedLoopback.add(server.name);
+          process.stderr.write(`not-listening: ${server.name} ${desired.url}${server.needs ? ` (needs ${server.needs})` : ""}\n`);
+          warnings += 1;
+        }
         const current = currentCliConfig(cli, server.name);
         if (sameConfig(current, desired)) {
           matched += 1;
@@ -384,7 +471,7 @@ function main() {
         if (cli === "opencode") writeOpenCodeConfig(server.name, desired);
         else {
           if (current) removeCliConfig(cli, server.name);
-          addCliConfig(cli, server.name, desired);
+          addCliConfig(cli, server.name, desired, server);
         }
         process.stdout.write(`${current ? "updated" : "added"}: ${cli}/${server.name}\n`);
         changed += 1;
@@ -416,7 +503,7 @@ function main() {
   }
 }
 
-export { cliAddArgs, currentCliEntries, desiredConfig, loadManifest, normalize, sameConfig };
+export { addCliConfig, tomlStringValue, cliAddArgs, currentCliEntries, desiredConfig, helperAuth, loadManifest, normalize, sameConfig, tokenHelper };
 
 if (process.argv[1] && resolve(process.argv[1]) === scriptPath) {
   try {
