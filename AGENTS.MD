@@ -115,7 +115,8 @@ elsewhere; a duplicate drifts and then breaks silently.
 
 ## Model routing
 
-- Use the configured orchestrator and subagent roles; they own model choice, fallback order and review routing.
+- When the `routed` MCP tool `pick_worker` is available and the user did not pin a specific model/provider, call `pick_worker(role, cwd, instance)` before starting any subagent or worker (`implementer`, `tester`, `researcher`, `explorer`, `verifier`). Pass `orchestrator_capabilities.inheritedProviderInstanceId` as `instance` and the repository path as `cwd`, then start the worker via `delegate_task` using the returned `delegate` target verbatim. Never substitute another model.
+- Otherwise, use the configured orchestrator and subagent roles; they own model choice, fallback order and review routing.
 - Preserve explicit user model choices and existing worker models; keep decisions in the main thread.
 
 ## Language/Stack Notes

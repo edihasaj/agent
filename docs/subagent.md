@@ -116,7 +116,9 @@ responsibility.
 
 ## Runtime differences
 
-How Qwen is reached depends on the parent chat's provider:
+In T3 Code, prefer the `routed` MCP server (`pick_worker`) over per-runtime static roles: call `pick_worker(role, cwd, instance)` with `orchestrator_capabilities.inheritedProviderInstanceId` and the repo path, then pass the returned `delegate` object verbatim to `delegate_task`. The routing file (`~/Projects/manager/configs/routed/routing.toml`) owns profiles (`default`, `work`), Qwen slot overflow, OpenRouter balance checks, and subscription headroom selection across Codex, Claude, and Google/Antigravity.
+
+Outside T3 Code (or when `routed` is unavailable), how Qwen is reached depends on the parent chat's provider:
 
 | Parent chat | Qwen route | Sidebar |
 | --- | --- | --- |
