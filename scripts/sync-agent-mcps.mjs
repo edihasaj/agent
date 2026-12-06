@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { tokenFileIssue } from "./lib/mcp-auth.mjs";
+import { syncClaudeProfiles } from "./lib/mcp-claude-profiles.mjs";
 
 const supportedClis = ["codex", "claude", "opencode", "gemini"];
 const scriptPath = fileURLToPath(import.meta.url);
@@ -144,7 +146,9 @@ function readJson(path) {
 }
 
 function run(command, args, allowFailure = false) {
-  const result = spawnSync(command, args, { encoding: "utf8", env: process.env });
+  const env = { ...process.env };
+  if (command === "claude") delete env.CLAUDE_CONFIG_DIR; // Reconcile the native user scope, then its named profiles.
+  const result = spawnSync(command, args, { encoding: "utf8", env });
   if (result.error) {
     if (allowFailure) return result;
     throw new Error(`${command}: ${result.error.message}`);
@@ -288,6 +292,14 @@ function cliAddArgs(cli, name, desired) {
   return args;
 }
 
+function claudeProfileEntry(server) {
+  const desired = desiredConfig(server);
+  if (desired.transport === "stdio") return { type: "stdio", command: desired.command, args: desired.args };
+  if (desired.auth?.type === "token-file") return { type: "http", url: desired.url, headersHelper: tokenHelper(desired.auth.path) };
+  if (desired.auth?.type === "bearer-env") return { type: "http", url: desired.url, headers: { Authorization: `Bearer \${${desired.auth.env}}` } };
+  return { type: "http", url: desired.url };
+}
+
 function addCliConfig(cli, name, desired, server = {}) {
   // `codex mcp add` cannot set a headers helper, so that one table is written directly.
   if (cli === "codex" && desired.auth?.type === "token-file") return writeCodexHelperConfig(name, desired, server);
@@ -295,7 +307,10 @@ function addCliConfig(cli, name, desired, server = {}) {
 }
 
 const tomlString = (value) => JSON.stringify(value);
-function codexConfigPath() { return join(resolve(process.env.CODEX_HOME || join(userHome, ".codex")), "config.toml"); }
+function codexConfigPath() {
+  const path = join(resolve(process.env.CODEX_HOME || join(userHome, ".codex")), "config.toml");
+  return existsSync(path) ? realpathSync(path) : path; // Named Codex profiles share the native file.
+}
 /** One single-line TOML string in any of its four forms, or null. */
 function tomlStringValue(raw) {
   const unescape = (body) => { try { return JSON.parse(`"${body.replace(/\n/g, "\\n")}"`); } catch { return null; } };
@@ -398,6 +413,7 @@ function main() {
   let skipped = 0;
   let warnings = 0;
   const warnedLoopback = new Set();
+  const checkedAuth = new Set();
 
   for (const cli of selectedClis) {
     if (!executableExists(cli)) {
@@ -439,6 +455,15 @@ function main() {
       }
       try {
         const desired = desiredConfig(server);
+        if (desired.auth?.type === "token-file" && !checkedAuth.has(server.name)) {
+          checkedAuth.add(server.name);
+          const issue = tokenFileIssue(desired.auth.path, userHome);
+          if (issue) {
+            process.stderr.write(`missing-auth: ${server.name} ${desired.auth.path}: ${issue}\n`);
+            if (options.check) failures += 1;
+            else warnings += 1;
+          }
+        }
         const legacyNames = server.replaces || [];
         for (const legacyName of legacyNames) {
           const legacy = currentCliConfig(cli, legacyName);
@@ -470,7 +495,7 @@ function main() {
         }
         if (cli === "opencode") writeOpenCodeConfig(server.name, desired);
         else {
-          if (current) removeCliConfig(cli, server.name);
+          if (current && !(cli === "codex" && desired.auth?.type === "token-file")) removeCliConfig(cli, server.name);
           addCliConfig(cli, server.name, desired, server);
         }
         process.stdout.write(`${current ? "updated" : "added"}: ${cli}/${server.name}\n`);
@@ -479,6 +504,11 @@ function main() {
         process.stderr.write(`error: ${cli}/${server.name}: ${error.message}\n`);
         failures += 1;
       }
+    }
+    if (!options.publicOnly && cli === "claude") {
+      const drift = syncClaudeProfiles(userHome, servers, options.check, hostName, options.excluded, claudeProfileEntry, normalize);
+      if (options.check) failures += drift;
+      else changed += drift;
     }
     if (!options.publicOnly) {
       const known = new Set(servers.filter((server) => server.clis.includes(cli)).map((server) => server.name));

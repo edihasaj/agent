@@ -175,3 +175,76 @@ test("a token file outside the home folder is refused", (context) => {
   ] }));
   assert.throws(() => loadManifest(path, true), /invalid token file/);
 });
+
+test("token-file readiness rejects missing, empty and insecure credentials without disclosing them", async (context) => {
+  const { tokenFileIssue } = await import("../scripts/lib/mcp-auth.mjs");
+  const root = mkdtempSync(join(tmpdir(), "agent-mcp-auth-"));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, "token");
+  assert.equal(tokenFileIssue("~/token", root), "not provisioned");
+  writeFileSync(file, "", { mode: 0o600 });
+  assert.equal(tokenFileIssue("~/token", root), "empty or invalid bearer token");
+  writeFileSync(file, "fixture-token\n");
+  assert.equal(tokenFileIssue("~/token", root), null);
+  if (process.platform !== "win32") {
+    chmodSync(file, 0o644);
+    assert.match(tokenFileIssue("~/token", root), /permissions/);
+  }
+});
+
+test("managed HTTP auth reconciles existing Claude account profiles, preserving unrelated state", async (context) => {
+  const { syncClaudeProfiles } = await import("../scripts/lib/mcp-claude-profiles.mjs");
+  const { tokenHelper } = await import("../scripts/sync-agent-mcps.mjs");
+  const root = mkdtempSync(join(tmpdir(), "agent-mcp-profiles-"));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const profile = join(root, ".claude-primary");
+  mkdirSync(profile);
+  const path = join(profile, ".claude.json");
+  const original = { oauthAccount: { fixture: true }, mcpServers: {
+    zapfeed: { type: "http", url: "https://zapfeed.io/api/mcp", headers: { Authorization: "Bearer ${ZAPFEED_API_KEY}" } },
+    miro: { type: "http", url: "https://mcp.miro.com" },
+    legacy: { type: "http", url: "https://example.org/legacy" },
+    external: { type: "http", url: "https://example.org" },
+  } };
+  writeFileSync(path, JSON.stringify(original));
+  const servers = [
+    { name: "zapfeed", policy: "global", clis: ["claude"], transport: "http", url: "https://zapfeed.io/api/mcp", auth: { type: "token-file", path: "~/.config/zapfeed/mcp-token" } },
+    { name: "miro", policy: "on-demand", clis: ["claude"] },
+    { name: "legacy", policy: "on-demand", clis: ["claude"], auth: { type: "bearer-env", env: "LEGACY_KEY" } },
+    { name: "external", policy: "external", clis: ["claude"] },
+  ];
+  const render = (server) => ({ type: "http", url: server.url, headersHelper: tokenHelper(server.auth.path) });
+  assert.equal(syncClaudeProfiles(root, servers, true, "host", [], render, normalize), 2);
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), original);
+  assert.equal(syncClaudeProfiles(root, servers, false, "host", [], render, normalize), 2);
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { oauthAccount: original.oauthAccount, mcpServers: {
+    zapfeed: render(servers[0]), miro: original.mcpServers.miro, external: original.mcpServers.external,
+  } });
+  assert.equal(syncClaudeProfiles(root, servers, true, "host", [], render, normalize), 0);
+});
+
+test("Codex helper is written to the shared config target without replacing the account symlink", async (context) => {
+  if (process.platform === "win32") return;
+  const { symlinkSync, lstatSync } = await import("node:fs");
+  const { addCliConfig } = await import("../scripts/sync-agent-mcps.mjs");
+  const root = mkdtempSync(join(tmpdir(), "agent-mcp-codex-link-"));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const source = join(root, "config.toml");
+  const account = join(root, "account");
+  mkdirSync(account);
+  writeFileSync(source, '[mcp_servers.zapfeed]\nurl = "https://zapfeed.io/api/mcp"\nbearer_token_env_var = "ZAPFEED_API_KEY"\n');
+  const link = join(account, "config.toml");
+  symlinkSync(source, link);
+  const previous = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = account;
+  try {
+    addCliConfig("codex", "zapfeed", { transport: "http", url: "https://zapfeed.io/api/mcp", auth: { type: "token-file", path: "~/.config/zapfeed/mcp-token" } });
+  } finally {
+    if (previous === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previous;
+  }
+  assert.ok(lstatSync(link).isSymbolicLink());
+  const result = readFileSync(source, "utf8");
+  assert.match(result, /http_headers_helper/);
+  assert.doesNotMatch(result, /bearer_token_env_var/);
+});

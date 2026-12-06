@@ -17,7 +17,7 @@ owned launcher. Keep secrets in machine-local environment files, never Git.
 - `chrome-devtools` -> `chrome-devtools-mcp@1.7.0 --autoConnect`
 - `recall` -> local Recall app MCP runtime (installer-owned; `recall setup --mcp-transport http` points clients at the daemon's shared `http://127.0.0.1:7890/mcp`)
 - `mission-runtime` -> native HTTP to the Studio's shared `http://127.0.0.1:4317/mcp`, only on the Macs in its `hosts` list; token read from `~/.config/mission-runtime/control-token` (`token-file` auth). A Mac other than the Studio also needs the GateFox tunnel named in its `needs` field
-- `zapfeed` -> `mcp-remote@0.1.38` to `https://zapfeed.io/api/mcp`
+- `zapfeed` -> native HTTP to `https://zapfeed.io/api/mcp`, with an owner-only token file at `~/.config/zapfeed/mcp-token`; the stdio launcher remains an optional fallback
 - `notion` -> native HTTP to `https://mcp.notion.com/mcp` (global but host-scoped to `macbook-server`; OAuth with dynamic client registration, no API key; log in once per CLI there, e.g. `claude mcp login notion` / `codex mcp login notion`)
 - `miro` -> `mcp-remote@0.1.38` to `https://mcp.miro.com/` (OAuth 2.1 browser login; tokens cached in `~/.mcp-auth`)
 - `slack` -> NOT via mcp-remote. Workspace Slack MCP apps commonly enforce a fixed redirect-URI allowlist and reject dynamic client registration, so mcp-remote's random-port `/oauth/callback` never matches (login loops). Use a client with native remote-MCP OAuth (Claude Code / VS Code / GitHub Copilot CLI): pin a fixed callback port + `/callback` path and have the Slack-app admin allowlist it. Workspace-specific client ids live in the private overlay.
@@ -118,11 +118,13 @@ Manifest policy is explicit:
   Recall or Codex app MCPs.
 
 HTTP auth has two managed forms. `bearer-env` names an environment variable
-(`ZAPFEED_API_KEY`). `token-file` names an owner-only file under the home folder
+(inherited by the client). Prefer `token-file` for global API-key services: it names an owner-only file under the home folder
 (`~/.config/mission-runtime/control-token`); the sync renders Codex
 `http_headers_helper` and Claude `headersHelper` commands that read it on every
 connection, so no token enters client configuration and rotation needs no
-resync. `codex mcp add` cannot set a helper, so the sync writes that one
+resync. Sync reports `missing-auth` for a missing, invalid or insecure token file;
+`--check` fails until it is provisioned. This works for GUI, SSH and launchd
+clients without shell-profile inheritance. `codex mcp add` cannot set a helper, so the sync writes that one
 `[mcp_servers.NAME]` table itself; an optional `codex` object adds
 `enabled_tools` and `startup_timeout_sec` to it.
 
@@ -168,7 +170,10 @@ to avoid loading unused tools in every session.
 ~/Projects/agent/bin/sync-agent-mcps --public-only --cli codex
 ```
 
-The synchronizer supports Codex, Claude, Gemini, and OpenCode.
+The synchronizer supports Codex, Claude, Gemini, and OpenCode. Named Codex
+profiles share the native config symlink; existing named Claude profiles also
+reconcile manifest-owned API-key registrations (never their OAuth sign-ins,
+account metadata or history).
 It owns only names present in the private manifest. Other user entries, Codex app MCPs,
 hosted connectors/plugins, and repository `.mcp.json` files are preserved.
 OpenCode JSONC configs are reported for manual merge instead of being rewritten
@@ -195,13 +200,26 @@ requirements, target-resolution workflow, and destructive-action guardrails.
 
 ## Secrets
 
-Store reusable machine-local exports in `~/.profile` or `~/.zprofile`, for example:
+For existing environment-backed keys, migrate to the machine-local file through
+the private repository's manifest-aware stdin provisioner:
+
+```bash
+/bin/zsh -lc 'printf "%s" "$ZAPFEED_API_KEY"' |
+  python3 ~/Projects/manager/scripts/mcp/provision-token-file.py zapfeed
+~/Projects/agent/bin/sync-agent-mcps
+```
+
+The token is never passed as a command argument or written to the manifest.
+Provision each authorized host before syncing, and reconnect the client normally
+so it reads the new configuration. For legacy env-backed profiles, reusable
+machine-local exports can remain in `~/.profile` or `~/.zprofile`, for example:
 
 ```bash
 export ZAPFEED_API_KEY="..."
 ```
 
-The launcher sources those files at MCP startup. This fixes GUI or daemon-launched agents that do not inherit shell profile env.
+The explicit stdio launcher sources those files at MCP startup. Native HTTP
+registrations do not, which is why global bearer authentication uses token files.
 
 Do not commit API keys, bearer tokens, 1Password item IDs, or generated MCP auth caches. If a secret is only in 1Password, pull it into the machine-local profile manually or with a targeted tmux-backed `op` flow, then restart the MCP client.
 

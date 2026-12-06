@@ -100,4 +100,6 @@ into each selected runtime; `on-demand` and `workflow` entries are removed from 
 configuration; `external` entries remain owned by their installer.
 
 Secrets and OAuth caches stay machine-local. A manifest may reference an
-environment variable name but never its value.
+environment variable or an owner-only token file but never the value. Prefer
+file-backed auth for global HTTP MCPs so a GUI or SSH-launched client does not
+need shell-profile inheritance. See [MCP profiles](mcp-profiles.md) for provisioning.

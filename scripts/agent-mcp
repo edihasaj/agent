@@ -14,7 +14,7 @@ Usage: agent-mcp <profile>
 Profiles:
   chrome-devtools  Chrome DevTools MCP attached to the live Chrome session
   recall           Recall local MCP
-  zapfeed          Zapfeed remote MCP via mcp-remote + ZAPFEED_API_KEY
+  zapfeed          Zapfeed remote MCP via mcp-remote + token file
   miro             Miro remote MCP via mcp-remote (OAuth browser login)
   slack            Slack remote MCP via mcp-remote (OAuth browser login)
   atlassian        Atlassian (Jira + Confluence) remote MCP via mcp-remote (OAuth browser login)
@@ -60,12 +60,18 @@ case "$PROFILE" in
     ;;
 
   zapfeed)
-    load_machine_env
-    if [[ -z "${ZAPFEED_API_KEY:-}" ]]; then
-      echo "agent-mcp zapfeed: ZAPFEED_API_KEY missing. Set it in ~/.profile or ~/.zprofile." >&2
+    token_file="$HOME/.config/zapfeed/mcp-token"
+    if [[ -s "$token_file" ]]; then
+      zapfeed_token="$(cat "$token_file")"
+    else
+      load_machine_env
+      zapfeed_token="${ZAPFEED_API_KEY:-}"
+    fi
+    if [[ -z "$zapfeed_token" ]]; then
+      echo "agent-mcp zapfeed: missing token file $token_file (or legacy ZAPFEED_API_KEY)." >&2
       exit 78
     fi
-    export AUTH_HEADER="Bearer ${ZAPFEED_API_KEY}"
+    export AUTH_HEADER="Bearer ${zapfeed_token}"
     # mcp-remote expands AUTH_HEADER itself; keep token out of process args.
     # shellcheck disable=SC2016
     exec_npm_bin "$MCP_REMOTE" mcp-remote \
