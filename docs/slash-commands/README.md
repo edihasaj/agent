@@ -24,6 +24,7 @@ Codex CLI 0.137 does not expose these custom prompts as native slash-menu comman
 - `/handoff` — Capture current state for the next agent (running sessions, tmux targets, blockers, next steps).
 - `/landpr` — Land PR via temp-branch rebase + full gate (`pnpm lint && pnpm build && pnpm test`) before commit; merge via `gh pr merge` (rebase/squash) and verify GitHub state = `MERGED` (never `CLOSED`).
 - `/pickup` — Rehydrate context when starting work (status, tmux sessions, CI/PR state).
+- `/qa` — Run a project's Probeport QA playbook from any chat, follow it, fix-loop or report, and record operator corrections as playbook changes.
 - `/raise` — If changelog is released, open next patch `Unreleased` section (commit + push `CHANGELOG.md`).
 - `/sectriage` — Finish GHSA triage end-to-end (land fix, run gates, patch advisory via `gh api`, ready to publish later).
 

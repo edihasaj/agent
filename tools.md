@@ -157,6 +157,23 @@ probeport run explore --repo <repo> --url <url>
 vmlab run @docker-first -- <command>
 ```
 
+Each project's testing rules live in a Probeport playbook
+(`~/Projects/manager/qa/playbooks/<repo>.json`): stages, test data, host,
+denials, evidence, and autonomy. Every Probeport run for that repository
+follows it. Run, follow, and correct it from any chat:
+
+```bash
+probeport playbook list
+probeport run playbook --repo <repo> [--scenario <s>] [--stage <id>] [--remote]
+probeport playbook propose --repo <repo> --reason "<correction>" --changes-json '[...]'
+probeport playbook proposals --status pending
+probeport playbook approve <id>     # operator only
+```
+
+Chats with the `probeport` MCP use `qa_playbooks`, `qa_playbook`, `qa_run`,
+`qa_status`, `qa_feedback`, and `qa_proposals`; `/qa` is the shared command.
+The `qa-playbooks` skill in manager mines chat history to draft new playbooks.
+
 ## GitHub
 
 PR inspection, comments, and CI use these interfaces:
