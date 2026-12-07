@@ -108,27 +108,30 @@ if ! command -v pnpm >/dev/null 2>&1; then
   brew install pnpm
 fi
 
-probeport_dir="$HOME/Projects/probeport"
+# Probeport's source lives in Wieldr (engines/probeport); the standalone
+# probeport repository is archived.
+wieldr_dir="$HOME/Projects/wieldr"
+probeport_dir="$wieldr_dir/engines/probeport"
 # Where Wieldr is installed, Probeport is packaged in its release and
 # bin/probeport delegates to it; a separate checkout build is not needed.
 wieldr_probeport="${MISSION_RUNTIME_PRODUCTION_ROOT:-$HOME/.local/share/mission-runtime-production}/current/engines/bin/engine-cli"
 if [ -x "$wieldr_probeport" ]; then
   echo "==> Probeport is packaged in the installed Wieldr release; skipping checkout build"
-elif [ -d "$probeport_dir/.git" ]; then
+elif [ -d "$wieldr_dir/.git" ]; then
   if [ "$upgrade" = 1 ]; then
-    if git -C "$probeport_dir" diff --quiet &&
-      git -C "$probeport_dir" diff --cached --quiet; then
-      echo "==> updating Probeport"
-      git -C "$probeport_dir" pull --ff-only ||
-        echo "warn: Probeport pull failed — resolve $probeport_dir manually"
+    if git -C "$wieldr_dir" diff --quiet &&
+      git -C "$wieldr_dir" diff --cached --quiet; then
+      echo "==> updating Wieldr (Probeport source)"
+      git -C "$wieldr_dir" pull --ff-only ||
+        echo "warn: Wieldr pull failed — resolve $wieldr_dir manually"
     else
-      echo "warn: Probeport has local changes — skipped pull"
+      echo "warn: Wieldr has local changes — skipped pull"
     fi
   fi
 else
-  echo "==> cloning Probeport"
+  echo "==> cloning Wieldr (Probeport source)"
   mkdir -p "$HOME/Projects"
-  git clone https://github.com/edihasaj/probeport.git "$probeport_dir"
+  git clone https://github.com/edihasaj/wieldr.git "$wieldr_dir"
 fi
 
 if [ ! -x "$wieldr_probeport" ] && [ -d "$probeport_dir" ]; then

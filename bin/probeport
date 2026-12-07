@@ -8,7 +8,9 @@ if [ -z "${PROBEPORT_HOME:-}" ] && [ -x "$wieldr_cli" ]; then
   exec "$wieldr_cli" probeport "$@"
 fi
 
-probeport_dir="${PROBEPORT_HOME:-$HOME/Projects/probeport}"
+# Without an installed release, use the engine source in a Wieldr checkout. The
+# old standalone probeport repository is archived and no longer updated.
+probeport_dir="${PROBEPORT_HOME:-$HOME/Projects/wieldr/engines/probeport}"
 probeport_cli="$probeport_dir/dist/src/cli.js"
 
 if [ ! -f "$probeport_cli" ]; then

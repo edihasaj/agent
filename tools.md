@@ -144,8 +144,9 @@ does not drop characters.
 
 On a machine running Wieldr, `probeport` and `autoreview` execute the engines
 packaged in the current Wieldr release, so commands share its configuration,
-state, and evidence. Other machines fall back to the `~/Projects/probeport`
-checkout.
+state, and evidence. Other machines fall back to the engine source in a
+`~/Projects/wieldr` checkout (`engines/probeport`, built by
+`scripts/setup-fleet.sh`). The standalone `probeport` repository is archived.
 
 Probeport drives browser, VM, desktop, and native gates, and collects evidence
 for its dashboard. Use the change flow for a specific app check and the explore
