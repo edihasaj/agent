@@ -209,16 +209,19 @@ test("managed HTTP auth reconciles existing Claude account profiles, preserving 
   writeFileSync(path, JSON.stringify(original));
   const servers = [
     { name: "zapfeed", policy: "global", clis: ["claude"], transport: "http", url: "https://zapfeed.io/api/mcp", auth: { type: "token-file", path: "~/.config/zapfeed/mcp-token" } },
+    { name: "routed", policy: "global", clis: ["claude"], command: { posix: ["/usr/local/bin/routed", "mcp"] } },
     { name: "miro", policy: "on-demand", clis: ["claude"] },
     { name: "legacy", policy: "on-demand", clis: ["claude"], auth: { type: "bearer-env", env: "LEGACY_KEY" } },
     { name: "external", policy: "external", clis: ["claude"] },
   ];
-  const render = (server) => ({ type: "http", url: server.url, headersHelper: tokenHelper(server.auth.path) });
-  assert.equal(syncClaudeProfiles(root, servers, true, "host", [], render, normalize), 2);
+  const render = (server) => server.command
+    ? { type: "stdio", command: server.command.posix[0], args: server.command.posix.slice(1) }
+    : { type: "http", url: server.url, headersHelper: tokenHelper(server.auth.path) };
+  assert.equal(syncClaudeProfiles(root, servers, true, "host", [], render, normalize), 3);
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), original);
-  assert.equal(syncClaudeProfiles(root, servers, false, "host", [], render, normalize), 2);
+  assert.equal(syncClaudeProfiles(root, servers, false, "host", [], render, normalize), 3);
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { oauthAccount: original.oauthAccount, mcpServers: {
-    zapfeed: render(servers[0]), miro: original.mcpServers.miro, external: original.mcpServers.external,
+    zapfeed: render(servers[0]), routed: render(servers[1]), miro: original.mcpServers.miro, external: original.mcpServers.external,
   } });
   assert.equal(syncClaudeProfiles(root, servers, true, "host", [], render, normalize), 0);
 });

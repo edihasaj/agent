@@ -17,6 +17,7 @@ owned launcher. Keep secrets in machine-local environment files, never Git.
 - `chrome-devtools` -> `chrome-devtools-mcp@1.7.0 --autoConnect`
 - `recall` -> local Recall app MCP runtime (installer-owned; `recall setup --mcp-transport http` points clients at the daemon's shared `http://127.0.0.1:7890/mcp`)
 - `mission-runtime` -> native HTTP to the Studio's shared `http://127.0.0.1:4317/mcp`, only on the Macs in its `hosts` list; token read from `~/.config/mission-runtime/control-token` (`token-file` auth). A Mac other than the Studio also needs the GateFox tunnel named in its `needs` field
+- `routed` -> local stdio MCP (`~/.local/bin/routed mcp`) scoped to `edis-mac-studio` in `manager/configs/mcps.json`; picks subagent/worker targets (`pick_worker`, `routing_status`) from `manager/configs/routed/routing.toml` without proxying model traffic
 - `zapfeed` -> native HTTP to `https://zapfeed.io/api/mcp`, with an owner-only token file at `~/.config/zapfeed/mcp-token`; the stdio launcher remains an optional fallback
 - `notion` -> native HTTP to `https://mcp.notion.com/mcp` (global but host-scoped to `macbook-server`; OAuth with dynamic client registration, no API key; log in once per CLI there, e.g. `claude mcp login notion` / `codex mcp login notion`)
 - `miro` -> `mcp-remote@0.1.38` to `https://mcp.miro.com/` (OAuth 2.1 browser login; tokens cached in `~/.mcp-auth`)
@@ -105,8 +106,10 @@ process to strand.
 
 Manifest policy is explicit:
 
-- `global`: reconcile the user-global entry. Use only remote HTTP services that
-  every session needs and that do not start a local process.
+- `global`: reconcile the user-global entry. Prefer remote HTTP services that
+  every session needs and that do not start a local process; explicit
+  host-scoped lightweight local stdio tools needed across sessions (such as
+  `routed` on Studio) are allowed when pinned to `hosts` and `requires`.
   An optional `hosts` list (hostnames, case-insensitive, `.local` ignored)
   limits that to named machines; every other machine removes the entry.
   `AGENT_SETUP_HOST` overrides the detected hostname for testing.

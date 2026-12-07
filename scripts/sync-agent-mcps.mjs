@@ -447,7 +447,7 @@ function main() {
         }
         continue;
       }
-      const missing = (server.requires || []).filter((command) => !executableExists(command));
+      const missing = (server.requires || []).filter((command) => !executableExists(expand(command)));
       if (missing.length > 0) {
         process.stdout.write(`skip: ${cli}/${server.name} missing ${missing.join(",")}\n`);
         skipped += 1;
@@ -506,7 +506,8 @@ function main() {
       }
     }
     if (!options.publicOnly && cli === "claude") {
-      const drift = syncClaudeProfiles(userHome, servers, options.check, hostName, options.excluded, claudeProfileEntry, normalize);
+      const hasRequires = (server) => (server.requires || []).every((command) => executableExists(expand(command)));
+      const drift = syncClaudeProfiles(userHome, servers, options.check, hostName, options.excluded, claudeProfileEntry, normalize, hasRequires);
       if (options.check) failures += drift;
       else changed += drift;
     }

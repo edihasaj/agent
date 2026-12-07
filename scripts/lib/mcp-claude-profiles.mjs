@@ -3,8 +3,18 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 // T3 and the named Claude launchers use separate CLAUDE_CONFIG_DIRs. Mirror
-// API-key registrations, not OAuth registrations, account metadata or history.
-export function syncClaudeProfiles(home, servers, check, hostName, excluded, render, normalize) {
+// API-key/token-file HTTP registrations and non-OAuth local stdio tools, not
+// OAuth registrations, account metadata or history.
+export function syncClaudeProfiles(
+  home,
+  servers,
+  check,
+  hostName,
+  excluded,
+  render,
+  normalize,
+  hasRequires = () => true,
+) {
   let changes = 0;
   for (const profile of [".claude", ".claude-primary", ".claude-secondary", ".claude-tertiary"]) {
     const path = join(home, profile, ".claude.json");
@@ -13,10 +23,12 @@ export function syncClaudeProfiles(home, servers, check, hostName, excluded, ren
     const entries = data.mcpServers || {};
     const drift = [];
     for (const server of servers) {
-      if (!server.clis.includes("claude") || server.policy === "external" ||
-          !["bearer-env", "token-file"].includes(server.auth?.type)) continue;
+      const mirrorable = ["bearer-env", "token-file"].includes(server.auth?.type) ||
+        (Boolean(server.command) && !server.auth);
+      if (!server.clis.includes("claude") || server.policy === "external" || !mirrorable) continue;
       const wanted = server.policy === "global" && !excluded.includes(server.name) &&
         (!server.hosts || server.hosts.some((host) => host.toLowerCase() === hostName));
+      if (wanted && !hasRequires(server)) continue;
       const desired = wanted ? render(server) : undefined;
       if (isDeepStrictEqual(normalize(entries[server.name]), normalize(desired))) continue;
       drift.push(server.name);
