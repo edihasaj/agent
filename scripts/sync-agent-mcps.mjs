@@ -6,6 +6,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { tokenFileIssue } from "./lib/mcp-auth.mjs";
+import { syncAntigravityMcp } from "./lib/mcp-antigravity.mjs";
 import { syncClaudeProfiles } from "./lib/mcp-claude-profiles.mjs";
 
 const supportedClis = ["codex", "claude", "opencode", "gemini"];
@@ -508,6 +509,12 @@ function main() {
     if (!options.publicOnly && cli === "claude") {
       const hasRequires = (server) => (server.requires || []).every((command) => executableExists(expand(command)));
       const drift = syncClaudeProfiles(userHome, servers, options.check, hostName, options.excluded, claudeProfileEntry, normalize, hasRequires);
+      if (options.check) failures += drift;
+      else changed += drift;
+    }
+    if (!options.publicOnly && cli === "gemini") {
+      const hasRequires = (server) => (server.requires || []).every((command) => executableExists(expand(command)));
+      const drift = syncAntigravityMcp(userHome, servers, options.check, hostName, options.excluded, desiredConfig, normalize, hasRequires);
       if (options.check) failures += drift;
       else changed += drift;
     }

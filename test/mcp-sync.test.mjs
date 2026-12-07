@@ -251,3 +251,28 @@ test("Codex helper is written to the shared config target without replacing the 
   assert.match(result, /http_headers_helper/);
   assert.doesNotMatch(result, /bearer_token_env_var/);
 });
+
+test("managed global HTTP MCP reconciles Antigravity ~/.gemini/config/mcp_config.json", async (context) => {
+  const { syncAntigravityMcp } = await import("../scripts/lib/mcp-antigravity.mjs");
+  const root = mkdtempSync(join(tmpdir(), "agent-mcp-antigravity-"));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, ".gemini", "config");
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "mcp_config.json");
+  // Empty 0-byte file (default initial state on disk) must be handled cleanly.
+  writeFileSync(path, "");
+  const servers = [
+    { name: "routed", policy: "global", clis: ["gemini"], hosts: ["studio"], transport: "http", url: "http://127.0.0.1:8737/mcp" },
+    { name: "miro", policy: "on-demand", clis: ["gemini"], transport: "http", url: "https://mcp.miro.com/" },
+    { name: "recall", policy: "external", clis: ["gemini"] },
+  ];
+  assert.equal(syncAntigravityMcp(root, servers, true, "studio", [], desiredConfig, normalize), 1);
+  assert.equal(syncAntigravityMcp(root, servers, false, "studio", [], desiredConfig, normalize), 1);
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), {
+    mcpServers: { routed: { url: "http://127.0.0.1:8737/mcp" } },
+  });
+  assert.equal(syncAntigravityMcp(root, servers, true, "studio", [], desiredConfig, normalize), 0);
+  // On another host not in `hosts`, routed is removed cleanly.
+  assert.equal(syncAntigravityMcp(root, servers, false, "laptop", [], desiredConfig, normalize), 1);
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { mcpServers: {} });
+});
