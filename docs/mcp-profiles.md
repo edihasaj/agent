@@ -17,7 +17,7 @@ owned launcher. Keep secrets in machine-local environment files, never Git.
 - `chrome-devtools` -> `chrome-devtools-mcp@1.7.0 --autoConnect`
 - `recall` -> local Recall app MCP runtime (installer-owned; `recall setup --mcp-transport http` points clients at the daemon's shared `http://127.0.0.1:7890/mcp`)
 - `mission-runtime` -> native HTTP to the Studio's shared `http://127.0.0.1:4317/mcp`, only on the Macs in its `hosts` list; token read from `~/.config/mission-runtime/control-token` (`token-file` auth). A Mac other than the Studio also needs the GateFox tunnel named in its `needs` field
-- `routed` -> native HTTP to Studio's shared `http://127.0.0.1:8737/mcp` (`com.edihasaj.routed`, one process for every chat + live dashboard at `http://127.0.0.1:8737`), host-scoped in `manager/configs/mcps.json`; CLI `routed pick --json` is primary and this shared HTTP MCP is the fallback
+- `routed` -> native HTTP to the `routed-ops` Cloudflare Worker (`https://routed-ops.edi-ef5.workers.dev/mcp`, token-file auth via `~/.config/routed/worker-token`, zero local server overhead), host-scoped in `manager/configs/mcps.json`; CLI `routed pick --json` is primary and this shared HTTP MCP is the fallback
 - `zapfeed` -> native HTTP to `https://zapfeed.io/api/mcp`, with an owner-only token file at `~/.config/zapfeed/mcp-token`; the stdio launcher remains an optional fallback
 - `notion` -> native HTTP to `https://mcp.notion.com/mcp` (global but host-scoped to `macbook-server`; OAuth with dynamic client registration, no API key; log in once per CLI there, e.g. `claude mcp login notion` / `codex mcp login notion`)
 - `miro` -> `mcp-remote@0.1.38` to `https://mcp.miro.com/` (OAuth 2.1 browser login; tokens cached in `~/.mcp-auth`)

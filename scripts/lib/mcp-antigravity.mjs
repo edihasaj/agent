@@ -28,9 +28,11 @@ export function syncAntigravityMcp(
   const drift = [];
 
   for (const server of servers) {
-    if (!server.clis.includes("gemini") || server.policy === "external" || server.auth) continue;
-    const wanted = server.policy === "global" && !excluded.includes(server.name) &&
+    if (server.policy === "external") continue;
+    const eligible = server.clis.includes("gemini") && !server.auth;
+    const wanted = eligible && server.policy === "global" && !excluded.includes(server.name) &&
       (!server.hosts || server.hosts.some((host) => host.toLowerCase() === hostName));
+    if (!eligible && entries[server.name] === undefined) continue;
     if (wanted && !hasRequires(server)) continue;
 
     let desired;
