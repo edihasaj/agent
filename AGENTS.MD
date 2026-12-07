@@ -115,7 +115,7 @@ elsewhere; a duplicate drifts and then breaks silently.
 
 ## Model routing
 
-- In T3 Code, when `delegate_task` and the `routed` MCP tool `pick_worker` are available and the user did not pin a specific model/provider, call `pick_worker(role, cwd, instance)` before starting any subagent or worker (`implementer`, `tester`, `researcher`, `explorer`, `verifier`). Pass `orchestrator_capabilities.inheritedProviderInstanceId` as `instance` and the repository path as `cwd`, then start the worker via `delegate_task` with `target: <returned delegate>` verbatim. Never substitute another model; if `pick_worker` returns `error: "no target available"`, stop and report the `skipped` reasons to the user.
+- In T3 Code, when `delegate_task` is available and the user did not pin a specific model/provider, pick each subagent or worker (`implementer`, `tester`, `researcher`, `explorer`, `verifier`) via `routed` first: run `routed pick <role> --instance <inheritedProviderInstanceId> --cwd <repo> --json` (primary, reads the local routing & quota files directly), or fall back to the shared `routed` MCP tool `pick_worker(role, cwd, instance)` if the CLI is unavailable. Start the worker via `delegate_task` with `target: <returned delegate>` verbatim. Never substitute another model; if `routed` exits 2 or returns `error: "no target available"`, stop and report the `skipped` reasons to the user.
 - Otherwise, use the configured orchestrator and subagent roles; they own model choice, fallback order and review routing.
 - Preserve explicit user model choices and existing worker models; keep decisions in the main thread.
 
@@ -145,7 +145,7 @@ Before using a tool, read its section in `~/Projects/agent/tools.md` for command
 - App end-to-end checks: use `probeport`. For generic Linux/CLI smoke, prefer `vmlab`'s `@docker-first` target when Docker + Crabbox are available. Escalate to Parallels/cloud only for OS, GUI, or architecture-specific needs; if the target is unavailable, use the cheapest matching local surface and continue up the routing ladder.
 - Repeatable run/test/deploy scripts you work out → save to the project's storage home (e.g. `~/Projects/manager` runbooks/scripts) and check there first before re-deriving.
 - Obsidian: use the `obsidian` CLI first with `vault="main"`; if it is missing or fails, fall back to filesystem/history checks.
-- MCP policy: follow `~/Projects/manager/configs/mcps.json` and `docs/mcp-profiles.md`. Render global remote HTTP entries (plus explicit host-scoped lightweight local tools such as `routed`) natively; keep workflow/on-demand stdio project/run-scoped through `agent-mcp` and preserve installer-owned external entries. `chrome-devtools` is an optional fallback, not a global registration.
+- MCP policy: follow `~/Projects/manager/configs/mcps.json` and `docs/mcp-profiles.md`. Render global HTTP entries natively; keep workflow/on-demand stdio project/run-scoped through `agent-mcp` and preserve installer-owned external entries. `chrome-devtools` is an optional fallback, not a global registration.
 
 ## Slash Commands
 

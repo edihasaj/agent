@@ -116,7 +116,7 @@ responsibility.
 
 ## Runtime differences
 
-In T3 Code, prefer the `routed` MCP server (`pick_worker`) over per-runtime static roles: call `pick_worker(role, cwd, instance)` with `orchestrator_capabilities.inheritedProviderInstanceId` and the repo path, then pass the returned `delegate` object verbatim to `delegate_task`. The routing file (`~/Projects/manager/configs/routed/routing.toml`) owns profiles (`default`, `work`), Qwen slot overflow, OpenRouter balance checks, and subscription headroom selection across Codex, Claude, and Google/Antigravity.
+In T3 Code, prefer `routed` over per-runtime static roles: run `routed pick <role> --instance <inheritedProviderInstanceId> --cwd <repo> --json` directly (primary, reads the local routing file and Spendwatch quota snapshots directly), or fall back to the shared `routed` HTTP MCP tool `pick_worker(role, cwd, instance)` (`http://127.0.0.1:8737/mcp`) when the CLI is unavailable, then pass the returned `delegate` object verbatim to `delegate_task`. The routing file (`~/Projects/manager/configs/routed/routing.toml`) owns profiles (`default`, `work`), Qwen slot overflow, OpenRouter balance checks, and subscription headroom selection across Codex, Claude, and Google/Antigravity.
 
 Outside T3 Code (or when `routed` is unavailable), how Qwen is reached depends on the parent chat's provider:
 

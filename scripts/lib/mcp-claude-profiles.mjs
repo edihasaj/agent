@@ -23,8 +23,10 @@ export function syncClaudeProfiles(
     const entries = data.mcpServers || {};
     const drift = [];
     for (const server of servers) {
+      const loopbackHttp = server.transport === "http" && !server.auth &&
+        /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/.test(server.url || "");
       const mirrorable = ["bearer-env", "token-file"].includes(server.auth?.type) ||
-        (Boolean(server.command) && !server.auth);
+        loopbackHttp || (Boolean(server.command) && !server.auth);
       if (!server.clis.includes("claude") || server.policy === "external" || !mirrorable) continue;
       const wanted = server.policy === "global" && !excluded.includes(server.name) &&
         (!server.hosts || server.hosts.some((host) => host.toLowerCase() === hostName));
