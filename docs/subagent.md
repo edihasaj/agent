@@ -20,20 +20,20 @@ independent final review of nontrivial or risky changes.
 | Responsibility | Codex | Claude Code |
 | --- | --- | --- |
 | Orchestration and largest tasks | Astra | Fable |
-| First-pass research, checks and review | Fresh Qwen `implementer` or `tester` | Qwen through a fresh `implementer` handoff |
-| Independent final review of nontrivial or risky changes | Sol (Opus when ChatGPT is at its limit) | Opus 5.5 |
-| Context and routine implementation | Qwen `implementer` | Qwen through the local Codex worker |
-| Coding fallback | Sonnet (`fallback_implementer`) in gateway chats; Terra in native chats | Sonnet |
-| Parallel coding on another provider | Terra (`other_implementer`) | — |
+| Research, checks, preliminary review, routine coding | routed launcher roles (`implementer`, `tester`, `researcher`, `explorer`) | `implementer` agent (wraps `routed run`) |
+| Independent final review of nontrivial or risky changes | `verifier` launcher role | `verifier` agent (wraps `routed run verifier`) |
+| Fallback when routed is unavailable | `fallback_implementer` (Sonnet) | `fallback_implementer` (Sonnet) |
 
-In Claude Code, Opus 5.5 also handles the largest-task fallback.
-
-Codex roles: `orchestrator`, `implementer`, `tester`, `fallback_implementer`,
-`other_implementer`, and `verifier`. Machine-specific provider configuration and
-canonical role files live in `manager/configs/`; their runbooks live in
-`manager/docs/`. Keep credentials in existing machine-local credential storage.
-Keep the parent on its orchestration model when invoking an implementation worker.
-Do not classify broken status delivery or an explicit hold as model failure.
+routed picks every worker model (local Qwen and free pools first, subscriptions
+above reserve next, paid DeepSeek Flash last). Since 8 December 2026 the Codex
+roles `implementer`, `tester`, `researcher`, `explorer`, `verifier` and
+`flash_implementer` are thin launchers on Luna that run one `routed run` and
+report; `worker`, `other_implementer`, `final_sol` and `final_opus` are retired.
+Canonical role files live in `manager/configs/`; their runbooks live in
+`manager/docs/` (`codex-agents.md`, `claude-agents.md`). Keep credentials in
+existing machine-local credential storage. Keep the parent on its orchestration
+model when invoking a worker. Do not classify broken status delivery or an
+explicit hold as model failure.
 
 Paid OpenRouter fallback uses the DeepSeek V4 Flash family by default. Bigger
 tasks use suitable Claude/Codex subscriptions first. DeepSeek Pro and every GLM
@@ -116,7 +116,7 @@ responsibility.
 
 ## Runtime differences
 
-Every runtime starts workers through `routed`, which owns model choice, fallback order and cost policy (`~/Projects/manager/configs/routed/routing.toml`: profiles, Qwen slots and speed, OpenRouter balance, subscription headroom across Codex, Claude and Google/Antigravity). In T3, run `routed pick <role> --task <label> --cwd <repo> --json` and pass the returned `delegate` object verbatim to `delegate_task` (or the shared `routed` HTTP MCP tool `pick_worker` at `https://routed-ops.edi-ef5.workers.dev/mcp` when the CLI is unavailable). Outside T3, `routed run <role> --task <label> --cwd <repo> --json` with the brief on stdin picks, launches the worker headless through the same provider instances T3 uses, waits, and re-picks when a target cannot start. Claude Code's `implementer` and `verifier` agents wrap `routed run`; Codex runs it in the shell. See `~/Projects/routed/docs/run.md`.
+Every runtime starts workers through `routed`, which owns model choice, fallback order and cost policy (`~/Projects/manager/configs/routed/routing.toml`: profiles, Qwen slots and speed, OpenRouter balance, subscription headroom across Codex, Claude and Google/Antigravity). In T3, run `routed pick <role> --task <label> --cwd <repo> --json` and pass the returned `delegate` object verbatim to `delegate_task` (or the shared `routed` HTTP MCP tool `pick_worker` at `https://routed-ops.edi-ef5.workers.dev/mcp` when the CLI is unavailable). Outside T3, `routed run <role> --task <label> --cwd <repo> --json` with the brief on stdin picks, launches the worker headless through the same provider instances T3 uses, waits, and re-picks when a target cannot start. Claude Code's `implementer` and `verifier` agents wrap `routed run`; in Codex the same-named spawn roles are routed launchers, or the main chat runs it in an exec session. Claude Code's PreToolUse hook blocks generic subagents. See `~/Projects/routed/docs/run.md`.
 
 ### When routed is unavailable
 
@@ -126,12 +126,12 @@ How Qwen is reached depends on the parent chat's provider:
 
 | Parent chat | Qwen route | Sidebar |
 | --- | --- | --- |
-| Harness Gateway chat (`subscription_gateway`) | `implementer` or `tester` role, or `spawn_agent` with model `qwen/qwen3.8-flash-next` | Yes |
+| Harness Gateway chat (`subscription_gateway`) | `spawn_agent` with model `qwen/qwen3.8-flash-next` | Yes |
 | Native ChatGPT chat | The main thread runs the separate `spark-implementer` profile process | No |
 
-In a gateway chat, `implementer`, `tester`, `fallback_implementer` (Sonnet) and
-`other_implementer` (Terra on the gateway's Codex account) omit `model_provider`,
-so each child inherits the gateway provider. This was verified on 22 October
+In a gateway chat, `fallback_implementer` (Sonnet) omits `model_provider`, so the
+child inherits the gateway provider; the other roles are routed launchers and
+fail with routed. This was verified on 22 October
 2026: an Opus parent started a Qwen role child, and its second Qwen request
 reused 67,200 of 70,303 prompt tokens from the cache. A native ChatGPT chat
 cannot reach the `qwen/`, `claude/` or `codex/` aliases, and a role that pins a
