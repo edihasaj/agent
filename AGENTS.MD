@@ -115,9 +115,11 @@ elsewhere; a duplicate drifts and then breaks silently.
 
 ## Model routing
 
-- In T3 Code, when `delegate_task` is available and the user did not pin a specific model/provider, pick each subagent or worker (`implementer`, `tester`, `researcher`, `explorer`, `verifier`) via `routed` first: run `routed pick <role> --instance <inheritedProviderInstanceId> --cwd <repo> --json` (primary, reads the local routing & quota files directly), or fall back to the shared `routed` MCP tool `pick_worker(role, cwd, instance)` if the CLI is unavailable. Start the worker via `delegate_task` with `target: <returned delegate>` verbatim. Never substitute another model; if `routed` exits 2 or returns `error: "no target available"`, stop and report the `skipped` reasons to the user.
-- Otherwise, use the configured orchestrator and subagent roles; they own model choice, fallback order and review routing.
-- Preserve explicit user model choices and existing worker models; keep decisions in the main thread.
+- Start every subagent or worker through `routed`; never choose its model, provider or fallback yourself. Roles: `implementer` (code), `tester` (tests/checks), `explorer` (read-only code questions, preliminary review), `researcher` (web/docs), `verifier` (independent final review). Pass `--task code|test|explore|review|research`.
+- In T3 with `delegate_task`: `routed pick <role> --task <label> --cwd <repo> --json`, then `delegate_task` with `target` = the returned `delegate` verbatim (MCP fallback: `pick_worker`). Everywhere else (Claude Code, Codex, scripts, wieldr): `routed run <role> --task <label> --cwd <repo> --json` with the brief on stdin; in Claude Code the `implementer` and `verifier` agents run it for you.
+- Escalate with `--exclude <target>` (worker could not start, or still wrong after one focused correction); routed moves up its ladder. Exit 2 = no target: report the skipped reasons. Exit 3 = routed broken: report it; only then fall back to the runtime's own roles.
+- Do not use generic subagents (general-purpose, fork, Explore, Plan, unnamed spawns) for work a role covers: they run on the main model and bypass routing.
+- Preserve explicit user model choices (skip routed for that worker only) and existing worker models; keep decisions in the main thread.
 
 ## Language/Stack Notes
 - TypeScript: follow existing patterns.

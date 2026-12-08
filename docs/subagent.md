@@ -116,9 +116,13 @@ responsibility.
 
 ## Runtime differences
 
-In T3 Code, prefer `routed` over per-runtime static roles: run `routed pick <role> --instance <inheritedProviderInstanceId> --cwd <repo> --json` directly (primary; reads local files on Studio and calls the `routed-ops` Cloudflare Worker on laptops), or fall back to the shared `routed` HTTP MCP tool `pick_worker(role, cwd, instance)` (`https://routed-ops.edi-ef5.workers.dev/mcp`) when the CLI is unavailable, then pass the returned `delegate` object verbatim to `delegate_task`. The routing file (`~/Projects/manager/configs/routed/routing.toml`) owns profiles (`default`, `work`), Qwen slot overflow, OpenRouter balance checks, and subscription headroom selection across Codex, Claude, and Google/Antigravity.
+Every runtime starts workers through `routed`, which owns model choice, fallback order and cost policy (`~/Projects/manager/configs/routed/routing.toml`: profiles, Qwen slots and speed, OpenRouter balance, subscription headroom across Codex, Claude and Google/Antigravity). In T3, run `routed pick <role> --task <label> --cwd <repo> --json` and pass the returned `delegate` object verbatim to `delegate_task` (or the shared `routed` HTTP MCP tool `pick_worker` at `https://routed-ops.edi-ef5.workers.dev/mcp` when the CLI is unavailable). Outside T3, `routed run <role> --task <label> --cwd <repo> --json` with the brief on stdin picks, launches the worker headless through the same provider instances T3 uses, waits, and re-picks when a target cannot start. Claude Code's `implementer` and `verifier` agents wrap `routed run`; Codex runs it in the shell. See `~/Projects/routed/docs/run.md`.
 
-Outside T3 Code (or when `routed` is unavailable), how Qwen is reached depends on the parent chat's provider:
+### When routed is unavailable
+
+Use the routes below only when `routed` is missing, exits 3, or reports no available target and the work cannot wait.
+
+How Qwen is reached depends on the parent chat's provider:
 
 | Parent chat | Qwen route | Sidebar |
 | --- | --- | --- |
