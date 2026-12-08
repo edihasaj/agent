@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-08
+
+- `docs-list` no longer lists markdown under directories named `evidence`, as
+  it already did for `archive` and `research`, and names the skipped
+  directories at the end. One repository's evidence tree had grown the index
+  to 1.17 MB, which no agent could read; it is now 200 KB there.
+- Remove three unused scripts (`scripts/nanobanana`, `scripts/trash.ts`,
+  `scripts/timeout`) and the redirect-only `docs/slash-commands.md`. The macOS
+  release docs no longer describe a `release/sparkle_lib.sh` helper that this
+  repository never contained.
+
 ## 2026-12-03
 
 - Add `gate-slot`, which limits how many heavy commands (full gates, whole test

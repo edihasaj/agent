@@ -24,8 +24,8 @@ selects the wrong target.
 
 ## Accounts
 
-Each Sentry account has its own login in `~/.sentry-<name>` (for example
-`scriptix`, `eunifyer`), like the per-account Azure config dirs. The default
+Each Sentry account has its own login in `~/.sentry-<name>`, one directory per
+account. The default
 `~/.sentry` stays logged out, so pick the account explicitly:
 
 ```bash
