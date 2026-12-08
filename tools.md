@@ -28,9 +28,10 @@ with `--help` for its current surface.
 `committer`, `op`, `brew`, `uv`, and `gh` need to resolve in non-login shells,
 including tmux panes. The guarded Homebrew + `~/.local/bin` PATH block belongs
 in `~/.zshenv`, the only zsh rc file read by non-login, non-interactive shells.
-Zsh does not read `~/.profile`; exports kept only in `~/.zprofile` or `~/.zshrc`
-do not reach those panes. On a new machine, copy the guarded PATH block from
-the existing machine's `~/.zshenv`.
+Zsh does not read `~/.profile` by itself, so `~/.zshenv` sources it; reusable
+exports and API keys go in `~/.profile`. Exports kept only in `~/.zprofile` or
+`~/.zshrc` do not reach those panes. On a new machine, copy the guarded PATH
+block and the `~/.profile` line from the existing machine's `~/.zshenv`.
 
 ## Commits and deletion
 

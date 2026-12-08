@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-09
+
+- `AGENTS.MD` no longer carries personal locations, data-source tools or a
+  client folder's commit identity; those live in a private instruction overlay
+  and still reach every managed machine. The stale `./runner`, Firecrawl and
+  "2024–2025 sources" lines are gone. `tools.md` now says that `~/.zshenv`
+  sources `~/.profile`, which is why reusable exports go in `~/.profile`.
+
 ## 2026-12-08
 
 - Both repositories now update themselves. A Claude Code session start runs
