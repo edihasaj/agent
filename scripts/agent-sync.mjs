@@ -1,29 +1,26 @@
 #!/usr/bin/env node
 
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { runAutoSync } from "./lib/agent-sync-auto.mjs";
+import { acquireLock, releaseLock } from "./lib/agent-sync-lock.mjs";
+import { writeJsonFile as writeState } from "./lib/agent-sync-state.mjs";
 
 const scriptPath = fileURLToPath(import.meta.url);
 const defaultAgentRoot = resolve(dirname(scriptPath), "..");
 
 function usage(stream = process.stdout) {
-  stream.write("usage: agent-sync [--reconcile-only] [--check] [--quiet]\n");
+  stream.write("usage: agent-sync [--auto] [--reconcile-only] [--check] [--quiet]\n");
 }
 
 export function parseSyncArgs(argv) {
-  const options = { reconcileOnly: false, check: false, quiet: false };
+  const options = { auto: false, reconcileOnly: false, check: false, quiet: false };
   for (const argument of argv) {
-    if (argument === "--reconcile-only") options.reconcileOnly = true;
+    if (argument === "--auto") options.auto = true;
+    else if (argument === "--reconcile-only") options.reconcileOnly = true;
     else if (argument === "--check") options.check = true;
     else if (argument === "--quiet") options.quiet = true;
     else if (argument === "-h" || argument === "--help") {
@@ -32,6 +29,8 @@ export function parseSyncArgs(argv) {
     } else throw new Error(`unknown argument: ${argument}`);
   }
   if (options.check && options.reconcileOnly) throw new Error("--check and --reconcile-only cannot be combined");
+  if (options.auto && options.check) throw new Error("--auto and --check cannot be combined");
+  if (options.auto && options.reconcileOnly) throw new Error("--auto and --reconcile-only cannot be combined");
   return options;
 }
 
@@ -40,8 +39,13 @@ function run(command, args, options = {}) {
     cwd: options.cwd,
     encoding: "utf8",
     env: options.env || process.env,
+    ...(options.timeout ? { timeout: options.timeout } : {}),
   });
-  if (result.error) throw new Error(`${command}: ${result.error.message}`);
+  if (result.error) {
+    const error = new Error(`${command}: ${result.error.message}`);
+    error.timedOut = result.error.code === "ETIMEDOUT";
+    throw error;
+  }
   if (result.status !== 0) {
     const detail = (result.stderr || result.stdout || `exit ${result.status}`).trim().split("\n").at(-1);
     throw new Error(`${command} ${args.join(" ")}: ${detail}`);
@@ -112,39 +116,6 @@ function validateRepos(repos, { reconcileOnly = false } = {}) {
   if (problems.length > 0) throw new Error(`automatic sync blocked; ${problems.join("; ")}`);
 }
 
-function acquireLock(path) {
-  mkdirSync(dirname(path), { recursive: true });
-  try {
-    mkdirSync(path);
-  } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-    let pid = 0;
-    try {
-      pid = Number.parseInt(readFileSync(join(path, "pid"), "utf8"), 10);
-    } catch {
-      pid = 0;
-    }
-    if (Number.isInteger(pid) && pid > 0) {
-      try {
-        process.kill(pid, 0);
-        throw new Error(`agent-sync already running as pid ${pid}`);
-      } catch (check) {
-        if (check.code !== "ESRCH") throw check;
-      }
-    }
-    rmSync(path, { recursive: true, force: true });
-    mkdirSync(path);
-  }
-  writeFileSync(join(path, "pid"), `${process.pid}\n`, { mode: 0o600 });
-}
-
-function writeState(path, state) {
-  mkdirSync(dirname(path), { recursive: true });
-  const temporary = `${path}.tmp`;
-  writeFileSync(temporary, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
-  renameSync(temporary, path);
-}
-
 export function runAgentSync(argv = process.argv.slice(2), environment = process.env) {
   const options = parseSyncArgs(argv);
   const userHome = resolve(environment.AGENT_SETUP_HOME || homedir());
@@ -160,6 +131,21 @@ export function runAgentSync(argv = process.argv.slice(2), environment = process
     cliMode: "detected",
     clis: [],
   });
+
+  if (options.auto) {
+    return runAutoSync({
+      environment,
+      userHome,
+      agentRoot,
+      managerRoot,
+      setupState,
+      statePath,
+      lockPath,
+      inspectRepo,
+      run,
+      setupArgs,
+    });
+  }
 
   if (options.check) {
     const last = readJson(statePath);
@@ -217,7 +203,7 @@ export function runAgentSync(argv = process.argv.slice(2), environment = process
     process.stderr.write(`agent-sync: ${error.message}\n`);
     return 3;
   } finally {
-    rmSync(lockPath, { recursive: true, force: true });
+    releaseLock(lockPath);
   }
 }
 

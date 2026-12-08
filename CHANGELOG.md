@@ -2,6 +2,18 @@
 
 ## 2026-12-08
 
+- Both repositories now update themselves. A Claude Code session start runs
+  `bin/agent-sync --auto` in the background, at most once every 30 minutes per
+  machine: it fetches `agent` and `manager` and fast-forwards each one that is
+  on its default branch and not ahead, also when the checkout has uncommitted
+  changes. It first checks every incoming path, and refuses the update when it
+  would touch a local change, restore a file deleted or renamed outside git, or
+  replace an untracked or ignored file. It never stashes, resets or cleans. A
+  blocked update, a failed setup, a stuck lock or a fetch failing for a day
+  prints one line at the next session start; a failed setup is retried until
+  it succeeds. `AGENT_SYNC_AUTO=0` turns it off. Codex sessions do not trigger
+  it, because Codex runs a new hook only after it is approved by hand in every
+  profile.
 - `docs-list` no longer lists markdown under directories named `evidence`, as
   it already did for `archive` and `research`, and names the skipped
   directories at the end. One repository's evidence tree had grown the index

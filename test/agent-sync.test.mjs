@@ -15,9 +15,12 @@ function git(args, cwd) {
 }
 
 test("automatic sync arguments keep fetch and reconcile modes separate", () => {
-  assert.deepEqual(parseSyncArgs([]), { reconcileOnly: false, check: false, quiet: false });
+  assert.deepEqual(parseSyncArgs([]), { auto: false, reconcileOnly: false, check: false, quiet: false });
   assert.equal(parseSyncArgs(["--reconcile-only", "--quiet"]).reconcileOnly, true);
+  assert.equal(parseSyncArgs(["--auto"]).auto, true);
   assert.throws(() => parseSyncArgs(["--check", "--reconcile-only"]), /cannot be combined/);
+  assert.throws(() => parseSyncArgs(["--auto", "--check"]), /cannot be combined/);
+  assert.throws(() => parseSyncArgs(["--auto", "--reconcile-only"]), /cannot be combined/);
 });
 
 test("repository inspection detects clean, behind, and dirty states", (context) => {

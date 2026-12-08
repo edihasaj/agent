@@ -15,18 +15,104 @@ versioned configuration source without symlinking incompatible runtime configs.
 
 ## Behavior
 
-There is no background job. Configuration changes reach a Mac when you pull:
+Configuration changes reach a Mac automatically on session start or when you pull:
 
+- **Automatic session-start sync (`--auto`)**: Claude Code sessions run
+  `scripts/hooks/session-start-sync` from their `SessionStart` hook on startup
+  and resume. The wrapper prints the problem lines recorded by the previous
+  automatic run, then starts `bin/agent-sync --auto` detached so it never delays
+  the session.
+  - **Why Codex sessions do not trigger it**: Codex trusts each hook by a hash
+    stored per profile. A hook added to `~/.codex/hooks.json` never runs until a
+    person approves it on every machine and profile, and inserting entries can
+    shift positions that another tool's trust depends on. Codex sessions still
+    get updates from `git pull` (post-merge hook) and from a manual
+    `bin/agent-sync`. The settings sync never creates, modifies or reports on
+    `~/.codex/hooks.json`.
+
+```
+SessionStart (Claude Code) ──> session-start-sync
+                                 ├─ print problem lines from last-run.json
+                                 └─ detach: agent-sync --auto
+                                      1. throttle (30 min) and lock
+                                      2. per repo: fetch, guards, path check, ff-only
+                                      3. if a HEAD moved or a retry is pending:
+                                         setup (20 min cap), then doctor (5 min cap)
+                                      4. write reconcile.json (only after success),
+                                         last-run.json, and the problem lines
+```
+
+  - **Safe fast-forward**: for each repository (`~/Projects/agent` and
+    `~/Projects/manager`) independently, `--auto` fetches `origin` and, if on the
+    default branch with no unpushed commits and behind upstream, runs
+    `git merge --ff-only --no-autostash`. Before merging, it lists the incoming
+    paths with `git diff --name-only -z --no-renames HEAD origin/<branch>` and
+    blocks the repository when any incoming path:
+    - shows any entry in `git status` (a modified, deleted, moved-away, untracked
+      or ignored file), or
+    - does not exist in `HEAD` but exists on disk (a dangling symlink included).
+
+    Git does not count a file removed with plain `rm`, a file moved with plain
+    `mv`, or an ignored file whose path upstream starts tracking as a local
+    change, so the merge would resurrect or overwrite it. The pre-merge check
+    catches those cases; Git's own refusal remains the second safety net.
+    Uncommitted edits to unrelated files survive intact. Never stashes, rebases,
+    resets, checks out, or cleans.
+  - **Stale index lock**: an `index.lock` older than 10 minutes is reported by
+    path as looking abandoned, and nothing is merged past it. A younger one is a
+    quiet `busy`. The lock is never removed automatically.
+  - **Blocked repositories**: a repository on another branch, ahead, diverged,
+    with a blocking path, or refused by Git is marked `blocked` in
+    `~/.local/state/agent-sync/last-run.json` and left untouched. The other
+    repository still updates.
+  - **Offline**: a fetch that fails for network reasons is silent and exits `0`.
+    The first failure starts a streak. Once the streak has lasted more than 24
+    hours, the run prints one line with the number of hours and the last error,
+    with credentials removed, until a fetch succeeds.
+  - **Reconciliation record**: `~/.local/state/agent-sync/reconcile.json` holds,
+    per checkout, the HEAD that setup last reconciled successfully. Setup and
+    doctor run when a checkout's HEAD differs from that record, or when a
+    failure is pending. The record is updated only after both succeed. A checkout
+    with no record yet is treated as reconciled, because the installer ran setup
+    on it. A failed or interrupted setup stays pending and is retried on every
+    run until it succeeds, and its problem line is printed each time.
+  - **Timeouts**: setup is capped at 20 minutes and doctor at 5. A timed-out step
+    is reported as a problem and retried later.
+  - **Lock**: a single-machine lock directory at
+    `~/.local/state/agent-sync/lock` records the owner's pid and start time. It
+    is reclaimed when the pid cannot be signalled (`EPERM` counts), when it is
+    older than 2 hours, or when it has no pid and is more than 5 seconds old. A
+    live lock held longer than 45 minutes produces a problem line naming the
+    pid. Automatic runs never remove a live holder's lock.
+  - **Git environment**: automatic runs set `GIT_TERMINAL_PROMPT=0`,
+    `GCM_INTERACTIVE=never`, `GIT_OPTIONAL_LOCKS=0`, and
+    `GIT_SSH_COMMAND="ssh -o BatchMode=yes"` unless the caller set
+    `GIT_SSH_COMMAND`. Git never prompts on a terminal, and status calls never
+    take `index.lock` from another agent's `git add`.
+  - **Problem lines**: every line ends with
+    ` (informational: do not stash, reset or discard anything to clear this)`.
+    Transient states (another agent mid-rebase, an unpushed commit) are reported,
+    not repaired. Do not stash, reset, or discard anything to clear a line.
+  - **Throttle**: at most one run per 30 minutes per machine, recorded in
+    `~/.local/state/agent-sync/auto-stamp`. A stamp with a time in the future is
+    ignored.
+  - **Off switch**: `AGENT_SYNC_AUTO=0` disables the wrapper and
+    `bin/agent-sync --auto`. `ROUTED_WORKER=1` skips automatic runs.
+  - **Settings overrides** (for tests and unusual machines):
+    `AGENT_SYNC_AUTO_INTERVAL_SECONDS`, `AGENT_SYNC_SETUP_TIMEOUT_SECONDS`,
+    `AGENT_SYNC_DOCTOR_TIMEOUT_SECONDS`, `AGENT_SYNC_RECONCILE_STATE`,
+    `AGENT_SYNC_STAMP`, `AGENT_SYNC_LOCK`, `AGENT_SYNC_STATE`.
 - `git pull` (or a rebase) in `~/Projects/agent` or `~/Projects/manager` runs
   the managed `post-merge`/`post-rewrite` hook, which reconciles the checked-out
   instructions, skills, MCP policy and runtime settings at once. Hooks
   preserve Git's exit status.
-- Reconciliation (`--reconcile-only`, also used by the hooks) applies the
-  checked-out configuration, including uncommitted changes and local commits.
-  It does not fetch, merge, stash, or alter repository content. Both repositories
-  must still be on their default branches. Ongoing runbook, backup, and test
-  evidence work therefore does not prevent instruction updates.
-- `bin/agent-sync` does the pull and the reconcile together:
+- Reconciliation (`--reconcile-only`, also used by the hooks and after any
+  `--auto` fast-forward) applies the checked-out configuration, including
+  uncommitted changes and local commits. It does not fetch, merge, stash, or
+  alter repository content. Both repositories must still be on their default
+  branches. Ongoing runbook, backup, and test evidence work therefore does not
+  prevent instruction updates.
+- `bin/agent-sync` (manual fetch-and-merge mode) does the pull and the reconcile together:
   1. Acquire a single-machine lock.
   2. Fetch both repositories.
   3. Preflight both before changing either one.
@@ -36,23 +122,26 @@ There is no background job. Configuration changes reach a Mac when you pull:
   7. Record a credential-free result in
      `~/.local/state/agent-sync/last-run.json`.
 
-In fetch-and-merge mode, if either repository is dirty, on another branch,
+In manual fetch-and-merge mode, if either repository is dirty, on another branch,
 ahead, or diverged, neither is merged and the blocker is printed. Reconciliation
 on a default branch can succeed while this Git-update mode remains blocked.
 The last-run record includes each repository's dirty state and ahead/behind
 counts; reconciliation uses the existing local remote refs for those counts.
 
 The scheduled LaunchAgent `com.edihasaj.agent-sync` (every 30 minutes) was
-retired on 2026-10-05. Setup removes it from any Mac that still has it.
+retired on 2026-10-05; automatic sync is triggered by session-start hooks, not
+a LaunchAgent. Setup removes the retired plist from any Mac that still has it.
 
 ## Commands
 
 ```bash
 ~/Projects/agent/bin/agent-sync                    # pull both repos and reconcile
+~/Projects/agent/bin/agent-sync --auto             # session-start auto fast-forward + reconcile
 ~/Projects/agent/bin/agent-sync --reconcile-only   # reconcile what is checked out
 ~/Projects/agent/bin/agent-sync --check            # report the last run
 ~/Projects/agent/bin/agent doctor
-cat ~/.local/state/agent-sync/last-run.json
+cat ~/.local/state/agent-sync/last-run.json          # last run, problem lines
+cat ~/.local/state/agent-sync/reconcile.json         # last reconciled HEAD per checkout
 ```
 
 ## Service consumers
