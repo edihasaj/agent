@@ -328,6 +328,27 @@ test("a live lock held by another user's process (real EPERM) is reclaimed", (co
   releaseLock(lock);
 });
 
+test("a lock another run took while this one judged the old holder stale is put back", (context) => {
+  const lock = tempLock(context);
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, "pid"), `4242\n${new Date(Date.now() - MINUTE).toISOString()}\n`);
+  const winner = `9999\n${new Date().toISOString()}\n`;
+
+  assert.throws(
+    () =>
+      acquireLock(lock, {
+        // The other run replaces the stale lock between this run's check and its reclaim.
+        probe: () => {
+          writeFileSync(join(lock, "pid"), winner);
+          return false;
+        },
+      }),
+    (error) => error.code === "LOCK_HELD" && error.holder.pid === 9999,
+  );
+
+  assert.equal(readLockHolder(lock).pid, 9999);
+});
+
 test("a live lock older than two hours is reclaimed, a younger one is respected", (context) => {
   const young = tempLock(context);
   mkdirSync(young, { recursive: true });

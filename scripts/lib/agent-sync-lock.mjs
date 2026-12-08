@@ -48,13 +48,25 @@ function isStale(holder, probe) {
   return holder.mtimeAgeMs >= EMPTY_LOCK_GRACE_MS;
 }
 
-function reclaim(path) {
+// Two runs can judge the same lock stale at the same moment. The slower one
+// would then move aside the lock the faster one has just taken, so check what
+// was actually moved: if it is not the stale holder, put it back.
+function reclaim(path, stale) {
   const aside = `${path}.stale-${process.pid}-${Date.now()}`;
   try {
     renameSync(path, aside);
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
     return;
+  }
+  const moved = readLockHolder(aside);
+  if (moved && (moved.pid !== stale.pid || moved.startedMs !== stale.startedMs)) {
+    try {
+      renameSync(aside, path);
+    } catch {
+      // A third run took the path in between; the moved lock cannot return.
+    }
+    throw heldError(moved);
   }
   rmSync(aside, { recursive: true, force: true });
 }
@@ -85,7 +97,7 @@ export function acquireLock(path, options = {}) {
       if (error.code !== "EEXIST") throw error;
       const holder = readLockHolder(path, now());
       if (holder && !isStale(holder, probe)) throw heldError(holder);
-      if (holder) reclaim(path);
+      if (holder) reclaim(path, holder);
       continue;
     }
     writePid(path, now);
