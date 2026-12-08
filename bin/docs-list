@@ -45,7 +45,8 @@ if command -v bun >/dev/null 2>&1; then
 fi
 
 # No bun: list markdown files and their read_when lines.
-find docs -name '*.md' -not -path '*/node_modules/*' | sort | while read -r file; do
+find docs -name '*.md' -not -path '*/node_modules/*' -not -path '*/archive/*' \
+  -not -path '*/evidence/*' -not -path '*/research/*' | sort | while read -r file; do
   hint="$(grep -m1 '^read_when:' "$file" 2>/dev/null | sed 's/^read_when:[[:space:]]*//')"
   echo "${file#docs/} - ${hint:-[read_when missing]}"
 done

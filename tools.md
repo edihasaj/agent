@@ -47,6 +47,9 @@ trash <path>
 It runs the repository's own `docs:list` script with its package manager when
 present, otherwise its `bin/docs-list`, otherwise lists `docs/` with
 `read_when` hints. If there is no `docs/`, it reports that and exits 0.
+The shared lister skips directories named `archive`, `evidence` and `research`
+and names them at the end, so receipts stay searchable without filling the
+index. Move finished, dated records into `docs/archive/` to keep it short.
 
 ## Heavy test runs (`gate-slot`)
 

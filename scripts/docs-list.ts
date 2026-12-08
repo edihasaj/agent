@@ -5,7 +5,10 @@ import { join, relative } from 'node:path';
 
 const DOCS_DIR = process.argv[2] || join(process.cwd(), 'docs');
 
-const EXCLUDED_DIRS = new Set(['archive', 'research']);
+// Receipts and finished work, not guidance. Listing them buried the real docs:
+// one repository's evidence tree made this index 1.17 MB.
+const EXCLUDED_DIRS = new Set(['archive', 'evidence', 'research']);
+const skippedDirs = new Set<string>();
 
 function compactStrings(values: unknown[]): string[] {
   const result: string[] = [];
@@ -31,6 +34,7 @@ function walkMarkdownFiles(dir: string, base: string = dir): string[] {
     const fullPath = join(dir, entry.name);
     if (entry.isDirectory()) {
       if (EXCLUDED_DIRS.has(entry.name)) {
+        skippedDirs.add(relative(base, fullPath));
         continue;
       }
       files.push(...walkMarkdownFiles(fullPath, base));
@@ -135,6 +139,11 @@ for (const relativePath of markdownFiles) {
     const reason = error ? ` - [${error}]` : '';
     console.log(`${relativePath}${reason}`);
   }
+}
+
+if (skippedDirs.size > 0) {
+  const names = [...skippedDirs].sort((a, b) => a.localeCompare(b)).join(', ');
+  console.log(`\nNot listed (receipts and archives; search them when needed): ${names}`);
 }
 
 console.log(

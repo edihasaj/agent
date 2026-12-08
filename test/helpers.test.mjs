@@ -76,6 +76,21 @@ test("docs-list lists docs with read_when hints", (context) => {
   assert.match(result.stdout, /deploy\.md/);
 });
 
+test("docs-list leaves evidence, archive and research folders out of the index", (context) => {
+  const dir = repo({
+    "docs/deploy.md": "---\nsummary: Deploy steps\n---\n# Deploy\n",
+    "docs/evidence/run-1/REPORT.md": "# receipt\n",
+    "docs/archive/old-migration.md": "# old\n",
+    "docs/deployments/research/notes.md": "# notes\n",
+  });
+  context.after(() => rmSync(dir, { recursive: true, force: true }));
+  const result = docs(dir);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /deploy\.md/);
+  assert.doesNotMatch(result.stdout, /REPORT\.md|old-migration\.md|notes\.md/);
+  assert.match(result.stdout, /Not listed[^\n]*archive, deployments\/research, evidence/);
+});
+
 test("docs-list prefers the repository's own docs:list script", (context) => {
   const dir = repo({
     "package.json": JSON.stringify({ name: "x", scripts: { "docs:list": "echo repo-owned-lister" } }),
