@@ -196,6 +196,13 @@ for ((index = 0; index < ${#skill_names[@]}; index++)); do
 
 done
 
+# Text after a file's front matter. A regular file in a command directory whose
+# body equals its source's body is a generated copy with nothing of the user's
+# in it, so sync replaces it with the link instead of stopping for a person.
+command_body() {
+  awk 'NR == 1 && $0 != "---" { body = 1 } body { print; next } /^---$/ && ++fences == 2 { body = 1 }' "$1"
+}
+
 command_count=0
 if [[ "${#command_roots[@]}" -gt 0 ]]; then
   [[ "$mode" == "sync" ]] && mkdir -p "${command_targets[@]}"
@@ -212,6 +219,10 @@ if [[ "${#command_roots[@]}" -gt 0 ]]; then
             echo "command mismatch: $destination -> $command_file" >&2
             failures=$((failures + 1))
           fi
+        elif [[ -f "$destination" && ! -L "$destination" ]] \
+          && [[ "$(command_body "$destination")" == "$(command_body "$command_file")" ]]; then
+          rm -f "$destination"
+          ln -sfn "$command_file" "$destination"
         elif [[ -e "$destination" && ! -L "$destination" ]]; then
           echo "kept non-symlink command: $destination" >&2
           failures=$((failures + 1))

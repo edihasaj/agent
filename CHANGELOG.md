@@ -10,6 +10,11 @@
   in with `docs/.docs-list.json` (`{"hide_dated_after_days": 45}`); files named
   with a date older than that are counted in the footer instead of listed, and
   `pinned: true` in front matter keeps one listed. No file moves.
+- Command sync repairs itself. `scripts/sync-slash-commands.sh` wrote generated
+  copies into `~/.codex/prompts`, which the main skill sync then refused to
+  replace, so one Mac's sync stayed blocked until someone noticed. That script
+  is removed, and `sync-agent-skills.sh` now replaces a copy whose body matches
+  its source with the link; a file with other content is still kept and reported.
 - Remove three unused scripts (`scripts/nanobanana`, `scripts/trash.ts`,
   `scripts/timeout`) and the redirect-only `docs/slash-commands.md`. The macOS
   release docs no longer describe a `release/sparkle_lib.sh` helper that this

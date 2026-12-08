@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, mkdtempSync, readlinkSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -43,4 +43,22 @@ test("a selected registry without antigravity writes no workflows", (context) =>
   context.after(() => rmSync(home, { recursive: true, force: true }));
   assert.equal(run(["--registry", "claude"], home).status, 0);
   assert.equal(existsSync(join(home, ".gemini/config/workflows")), false);
+});
+
+test("a generated copy of a command is replaced by the link, an edited one is kept", (context) => {
+  const home = mkdtempSync(join(tmpdir(), "skills-sync-"));
+  context.after(() => rmSync(home, { recursive: true, force: true }));
+  const commands = join(home, ".claude/commands");
+  mkdirSync(commands, { recursive: true });
+  const source = readFileSync(resolve("docs/slash-commands/handoff.md"), "utf8");
+  const body = source.slice(source.indexOf("\n---", 3) + 5);
+  writeFileSync(join(commands, "handoff.md"), `---\ndescription: 'Agent handoff checklist.'\n---\n${body}`);
+  writeFileSync(join(commands, "pickup.md"), "my own notes\n");
+
+  const result = run(["--registry", "claude"], home);
+  assert.equal(result.status, 1);
+  assert.equal(readlinkSync(join(commands, "handoff.md")), resolve("docs/slash-commands/handoff.md"));
+  assert.match(result.stderr, /kept non-symlink command: .*pickup\.md/);
+  assert.doesNotMatch(result.stderr, /handoff\.md/);
+  assert.equal(readFileSync(join(commands, "pickup.md"), "utf8"), "my own notes\n");
 });

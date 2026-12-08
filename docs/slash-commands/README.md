@@ -8,13 +8,11 @@ read_when:
 Source of truth: this directory.
 
 Sync targets:
-- Claude prompt directories symlink `<name>.md` -> `docs/slash-commands/<name>.md`.
-- Codex prompt directories get generated `<name>.md` files with Codex-safe front matter and the shared command body.
-- Targets: `~/.claude/commands` (Claude global), `~/.codex/prompts` (Codex global), `.claude/commands` (Claude project), `.codex/prompts` (Codex project mirror).
+- Every runtime's command directory links `<name>.md` -> `docs/slash-commands/<name>.md`: `~/.claude/commands`, `~/.codex/prompts` and Antigravity's `workflows`.
 
-Run `scripts/sync-slash-commands.sh` after adding/removing a command — it updates all of the above (idempotent). Do not hand-edit runtime-specific command files.
+`scripts/sync-agent-skills.sh` creates the links, and it runs on every pull through `agent-sync`, so adding or removing a command needs no extra step. Do not hand-edit runtime-specific command files. A leftover generated copy is replaced by the link automatically; a file with your own content is kept and reported.
 
-Codex loads custom prompts from `~/.codex/prompts`; the project `.codex/prompts` mirror is for repo-local discoverability and parity with Claude project commands. Restart Codex or open a new Codex chat after syncing prompt changes.
+Codex loads custom prompts from `~/.codex/prompts`; restart Codex or open a new Codex chat after syncing prompt changes.
 
 Codex CLI 0.137 does not expose these custom prompts as native slash-menu commands, and rejects unknown leading-slash commands before the model sees them. `AGENTS.MD` carries a fallback rule: in Codex, send `handoff` or `!handoff` instead of `/handoff`; send `pickup` or `!pickup` instead of `/pickup`; same pattern for the other command names.
 
