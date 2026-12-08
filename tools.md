@@ -51,6 +51,13 @@ The shared lister skips directories named `archive`, `evidence` and `research`
 and names them at the end, so receipts stay searchable without filling the
 index. Move finished, dated records into `docs/archive/` to keep it short.
 
+A repository can also let dated records leave the index by age. With
+`docs/.docs-list.json` containing `{"hide_dated_after_days": 45}`, a file whose
+name carries a date (`YYYY-MM-DD`) older than that is no longer listed; the
+footer says how many were left out. `pinned: true` in a document's front matter
+keeps it listed. Nothing is moved, so links keep working. Repositories without
+that file list everything, as before.
+
 ## Heavy test runs (`gate-slot`)
 
 `gate-slot` (`bin/gate-slot`, linked into `~/.local/bin`) limits how many heavy

@@ -6,6 +6,10 @@
   it already did for `archive` and `research`, and names the skipped
   directories at the end. One repository's evidence tree had grown the index
   to 1.17 MB, which no agent could read; it is now 200 KB there.
+- `docs-list` can drop dated records from the index by age. A repository opts
+  in with `docs/.docs-list.json` (`{"hide_dated_after_days": 45}`); files named
+  with a date older than that are counted in the footer instead of listed, and
+  `pinned: true` in front matter keeps one listed. No file moves.
 - Remove three unused scripts (`scripts/nanobanana`, `scripts/trash.ts`,
   `scripts/timeout`) and the redirect-only `docs/slash-commands.md`. The macOS
   release docs no longer describe a `release/sparkle_lib.sh` helper that this

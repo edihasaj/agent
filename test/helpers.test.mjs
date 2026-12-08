@@ -56,8 +56,8 @@ function repo(files) {
   return dir;
 }
 
-function docs(cwd) {
-  return spawnSync("bash", [docsList], { cwd, encoding: "utf8" });
+function docs(cwd, env = {}) {
+  return spawnSync("bash", [docsList], { cwd, encoding: "utf8", env: { ...process.env, ...env } });
 }
 
 test("docs-list says so when a repo has no docs and exits cleanly", (context) => {
@@ -89,6 +89,35 @@ test("docs-list leaves evidence, archive and research folders out of the index",
   assert.match(result.stdout, /deploy\.md/);
   assert.doesNotMatch(result.stdout, /REPORT\.md|old-migration\.md|notes\.md/);
   assert.match(result.stdout, /Not listed[^\n]*archive, deployments\/research, evidence/);
+});
+
+test("docs-list drops old dated records when the repository opts in", (context) => {
+  const doc = (summary, extra = "") => `---\nsummary: ${summary}\n${extra}---\n# x\n`;
+  const files = {
+    "docs/runbook.md": doc("Current runbook"),
+    "docs/cutover-2026-10-01.md": doc("Old cutover"),
+    "docs/deployments/release-2026-10-02.md": doc("Old release"),
+    "docs/recovery-2026-10-03.md": doc("Pinned recovery", "pinned: true\n"),
+    "docs/repair-2026-11-30.md": doc("Recent repair"),
+  };
+  const today = { DOCS_LIST_TODAY: "2026-12-08" };
+
+  const plain = repo(files);
+  context.after(() => rmSync(plain, { recursive: true, force: true }));
+  const unchanged = docs(plain, today);
+  assert.equal(unchanged.status, 0, unchanged.stderr);
+  assert.match(unchanged.stdout, /cutover-2026-10-01\.md/);
+  assert.doesNotMatch(unchanged.stdout, /Not listed/);
+
+  const dir = repo({ ...files, "docs/.docs-list.json": JSON.stringify({ hide_dated_after_days: 45 }) });
+  context.after(() => rmSync(dir, { recursive: true, force: true }));
+  const result = docs(dir, today);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /runbook\.md - Current runbook/);
+  assert.match(result.stdout, /recovery-2026-10-03\.md - Pinned recovery/);
+  assert.match(result.stdout, /repair-2026-11-30\.md - Recent repair/);
+  assert.doesNotMatch(result.stdout, /Old cutover|Old release/);
+  assert.match(result.stdout, /Not listed: 2 dated records older than 45 days/);
 });
 
 test("docs-list prefers the repository's own docs:list script", (context) => {

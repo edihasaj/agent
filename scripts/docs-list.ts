@@ -10,6 +10,48 @@ const DOCS_DIR = process.argv[2] || join(process.cwd(), 'docs');
 const EXCLUDED_DIRS = new Set(['archive', 'evidence', 'research']);
 const skippedDirs = new Set<string>();
 
+// A repository opts in with docs/.docs-list.json: {"hide_dated_after_days": 45}.
+// A file whose name carries a date (YYYY-MM-DD) older than that is a record of
+// finished work, so it leaves the index by itself; `pinned: true` in its front
+// matter keeps it listed. Nothing is moved or deleted.
+function readHideAfterDays(): number | null {
+  try {
+    const config = JSON.parse(readFileSync(join(DOCS_DIR, '.docs-list.json'), 'utf8')) as {
+      hide_dated_after_days?: unknown;
+    };
+    const days = config.hide_dated_after_days;
+    return typeof days === 'number' && Number.isFinite(days) && days > 0 ? days : null;
+  } catch {
+    return null;
+  }
+}
+
+function today(): number {
+  const override = process.env.DOCS_LIST_TODAY;
+  const parsed = override ? Date.parse(`${override}T00:00:00Z`) : NaN;
+  return Number.isNaN(parsed) ? Date.now() : parsed;
+}
+
+function ageInDays(relativePath: string, now: number): number | null {
+  const name = relativePath.split('/').pop() ?? '';
+  const matches = [...name.matchAll(/(\d{4})-(\d{2})-(\d{2})/g)];
+  const last = matches[matches.length - 1];
+  if (!last) {
+    return null;
+  }
+  const dated = Date.parse(`${last[1]}-${last[2]}-${last[3]}T00:00:00Z`);
+  return Number.isNaN(dated) ? null : Math.floor((now - dated) / 86_400_000);
+}
+
+function isPinned(fullPath: string): boolean {
+  const content = readFileSync(fullPath, 'utf8');
+  if (!content.startsWith('---')) {
+    return false;
+  }
+  const end = content.indexOf('\n---', 3);
+  return end !== -1 && /^pinned:\s*true\s*$/m.test(content.slice(3, end));
+}
+
 function compactStrings(values: unknown[]): string[] {
   const result: string[] = [];
   for (const value of values) {
@@ -126,9 +168,19 @@ function extractMetadata(fullPath: string): {
 console.log('Listing all markdown files in docs folder:');
 
 const markdownFiles = walkMarkdownFiles(DOCS_DIR);
+const hideAfterDays = readHideAfterDays();
+const now = today();
+let hiddenDated = 0;
 
 for (const relativePath of markdownFiles) {
   const fullPath = join(DOCS_DIR, relativePath);
+  if (hideAfterDays !== null) {
+    const age = ageInDays(relativePath, now);
+    if (age !== null && age > hideAfterDays && !isPinned(fullPath)) {
+      hiddenDated += 1;
+      continue;
+    }
+  }
   const { summary, readWhen, error } = extractMetadata(fullPath);
   if (summary) {
     console.log(`${relativePath} - ${summary}`);
@@ -144,6 +196,12 @@ for (const relativePath of markdownFiles) {
 if (skippedDirs.size > 0) {
   const names = [...skippedDirs].sort((a, b) => a.localeCompare(b)).join(', ');
   console.log(`\nNot listed (receipts and archives; search them when needed): ${names}`);
+}
+
+if (hiddenDated > 0) {
+  console.log(
+    `\nNot listed: ${hiddenDated} dated records older than ${hideAfterDays} days. They are still in docs/; find one with git grep. Add "pinned: true" to a document's front matter to keep it listed.`
+  );
 }
 
 console.log(
