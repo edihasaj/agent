@@ -100,13 +100,51 @@ elsewhere; a duplicate drifts and then breaks silently.
 - Big review: `git --no-pager diff --color=never`.
 - Multi-agent: check `git status/diff` before edits; ship small commits.
 
-## Model routing
+## Delegation and model routing
 
-- Start every subagent or worker through `routed`; never choose its model, provider or fallback yourself. Roles: `implementer` (code), `tester` (tests/checks), `explorer` (read-only code questions, preliminary review), `researcher` (web/docs), `verifier` (independent final review). Pass `--task code|test|explore|review|research`.
-- In T3 with `delegate_task`: `routed pick <role> --task <label> --cwd <repo> --json`, then `delegate_task` with `target` = the returned `delegate` verbatim (MCP fallback: `pick_worker`). Everywhere else (Claude Code, Codex, scripts, wieldr): `routed run <role> --task <label> --cwd <repo> --json` with the brief on stdin; in Claude Code the `implementer` and `verifier` agents run it for you, and in Codex the `implementer`, `tester`, `researcher`, `explorer` and `verifier` spawn roles are routed launchers that run it for you. Claude Code's hook blocks generic subagents.
-- Escalate with `--exclude <target>` (worker could not start, or still wrong after one focused correction); routed moves up its ladder. Exit 2 = no target: report the skipped reasons. Exit 3 = routed broken: report it; only then fall back to the runtime's own roles.
-- Do not use generic subagents (general-purpose, fork, Explore, Plan, unnamed spawns) for work a role covers: they run on the main model and bypass routing.
-- Preserve explicit user model choices (skip routed for that worker only) and existing worker models; keep decisions in the main thread.
+The main session is the one Edi talks to. You are a worker when your prompt starts with the `[routed worker]` header (routed adds it) or when your runtime tells you that you are a subagent or child of another agent. Routed launchers (the Claude `implementer` and `verifier` agents, the Codex launcher roles) are not workers: their single `routed run` is the delegation itself. routed and wieldr also mark worker processes with `ROUTED_WORKER=1`, and routed's guard enforces the rules below.
+
+### Main session: delegate by default
+- This file explicitly asks for sub-agents, delegation and parallel agent work: split any task that is more than a quick fix or a single check, and hand its bounded parts to routed workers. No per-task permission is needed.
+- Keep in the main session:
+  - quick fixes, single checks and a few tool calls you already know;
+  - a quick step that your very next action depends on;
+  - requirements, architecture, integration, final decisions and tightly coupled diagnosis;
+  - secrets, production, money, destructive operations, pushes, merges, deploys and external messages;
+  - work whose brief would take as long as doing it.
+- Delegate the rest: multi-file implementation, tests and reproductions, searches across many files or logs, web and docs research, preliminary review, and independent review of nontrivial or risky changes.
+- Run workers in the background and keep working. Parallel writers get disjoint files or separate worktrees.
+- Brief every worker with the goal, the absolute repository or worktree path, owned files, acceptance commands and forbidden actions.
+- Accept work only after reading the real diff and rerunning its checks. Send one focused correction, then escalate.
+
+### Workers: do the work yourself
+- Start no agents, subagents, workers or wieldr missions. Only a worker whose parent started it with `routed run --allow-children` may delegate, one level down, through `routed run`; routed refuses everything else (exit 4) and the Claude hook blocks Agent calls inside workers.
+- Do not commit, push, deploy or send external messages unless the brief says so; the main session owns git history.
+- Report changed files, checks with real exit codes, and blockers.
+
+### Starting a worker
+
+| Role | Use for | `--task` |
+| --- | --- | --- |
+| `implementer` | owned code changes | `code` |
+| `tester` | tests, checks, reproduction | `test` |
+| `explorer` | read-only code questions, preliminary review | `explore` or `review` |
+| `researcher` | web and docs research | `research` |
+| `verifier` | independent final review | `review` |
+
+- routed picks every worker's model from live capacity and the cost ladders in `~/Projects/manager/configs/routed/routing.toml`. Never choose a worker's model, provider, account or fallback yourself.
+- T3 (`delegate_task` available): `routed pick <role> --task <label> --cwd <repo> --json`, then `delegate_task` with `target` = the returned `delegate` verbatim (MCP fallback: `pick_worker`).
+- Claude Code: `routed run <role> --task <label> --cwd <repo> --max-minutes 110 --json` from Bash, brief on stdin in a quoted heredoc, `run_in_background: true` and timeout 7200000, so routed's own limit fires before the shell's. The `implementer` and `verifier` agents wrap it for work under about nine minutes.
+- Codex: `spawn_agent` the role of the same name with `fork_turns="none"` (routed launchers), or run `routed run` in an exec session. Always name a role.
+- `routed run` exit codes (`routed pick` uses 0 picked, 2 no target, 4 refused, 1 or 64 for errors):
+  - 0: done.
+  - 1: the worker failed or timed out; read its log, then correct or escalate.
+  - 2: no target; report routed's skipped reasons, and use the runtime's `fallback_implementer` only if the work cannot wait.
+  - 3: usage or config error; fix the command. Fall back only when routed itself is missing or broken.
+  - 4: refused because this session is a worker; do the work yourself.
+- Escalate with `--exclude <target>` after a start failure, or when work is still wrong after one focused correction.
+- Generic subagents (general-purpose, fork, Explore, Plan, unnamed spawns) run on the main model and bypass routing; Claude's hook blocks them.
+- An explicit user model choice skips routed for that worker only; a named account becomes `--instances <account>`.
 
 ## Language/Stack Notes
 - TypeScript: follow existing patterns.

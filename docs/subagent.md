@@ -1,5 +1,5 @@
 ---
-summary: 'Local-first research, implementation, testing and preliminary review, with cloud decisions and independent final verification.'
+summary: 'Agent roles and runtime setup behind the AGENTS.md delegation policy: routed workers for research, implementation, tests and review; decisions and final verification in the main session.'
 read_when:
   - Configuring Codex or Claude model roles and coding fallbacks.
   - Delegating implementation or coordinating independent verification.
@@ -8,9 +8,12 @@ read_when:
 
 # Agent roles
 
-These roles are optional. Use the workflow below when they are configured;
-otherwise implement, test and review directly. Do not install roles or providers
-just to satisfy this guide.
+Delegation is the default. The policy (what the main session delegates, what it
+keeps, the brief, roles, exit codes, and the rule that workers never start
+workers of their own) lives only in `AGENTS.MD`, section "Delegation and model
+routing". This guide explains the roles and how each runtime is set up. On a
+machine without routed, implement, test and review directly; do not install
+roles or providers just to satisfy this guide.
 
 The configured local worker does research, context gathering, routine implementation,
 and first-pass verification or review. It returns concise evidence and uncertainties;
@@ -49,13 +52,10 @@ the historical Haiku launch recipe.
 
 ## Delegation workflow
 
-When configured, delegate bounded legwork to Qwen by default. Use it for
-web and documentation searches, code exploration, log and configuration analysis,
-inventories, comparisons, summaries, context gathering, routine coding, test work,
-small acceptance checks, failure reproduction and preliminary diff review. Keep credentials out of worker prompts and reports; existing permissions
-and authorization for sensitive actions still apply. The main model defines the
-question and makes decisions from the returned evidence. Tiny known commands can
-stay in the main thread when delegation would add more overhead than the work.
+What to delegate and what to keep is defined once, in `AGENTS.MD` ("Delegation
+and model routing"). routed decides which model takes each worker. Keep
+credentials out of worker prompts and reports; existing permissions and
+authorization for sensitive actions still apply.
 
 Use the active runtime's native delegation. A handoff does not require a
 separate terminal, an account switch, or a tmux farm. Prefer one bounded research
@@ -110,9 +110,8 @@ small; in Codex this is `fork_turns="none"`. Current MultiAgentV2 applies a name
 role's model even with a full-history fork. Use shared history when needed.
 Do not launch an orchestrator child or a generic/explorer cloud
 child for Qwen-suitable legwork. Pass the specification and necessary evidence without
-unrelated parent history. Parallel workers must own different files. Workers
-should not delegate further unless the orchestrator explicitly assigns that
-responsibility.
+unrelated parent history. Parallel workers must own different files. The
+no-nesting rule for workers is in `AGENTS.MD`.
 
 ## Runtime differences
 
