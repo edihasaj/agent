@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-15
+
+- `tools.md` has a Cloudflare section: use the Cloudflare CLI, `cf`, for
+  account-level work (sign-in, R2, Email Routing, Hyperdrive, certificates,
+  deployment lists, container pushes, live logs). Wrangler stays for work
+  inside a Worker project, because `cf` refuses unmigrated projects and has no
+  `wrangler auth token`.
+
 ## 2026-12-09
 
 - `AGENTS.MD` no longer carries personal locations, data-source tools or a

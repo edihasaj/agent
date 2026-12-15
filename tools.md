@@ -200,6 +200,31 @@ gh run list
 gh run view <run-id>
 ```
 
+## Cloudflare
+
+Use the Cloudflare CLI, `cf` (installed globally with `npm install -g cf`), for
+account-level work: sign-in, scopes, R2 objects, Email Routing, Hyperdrive,
+certificates, Worker deployment lists, container image pushes and live logs.
+Find a command with `cf cli search "<task>"` (keep the query free of names, IDs
+and domains), then read `<command> --help`. The login sees two accounts, so set
+`CLOUDFLARE_ACCOUNT_ID` before account-scoped commands.
+
+```bash
+cf auth login
+cf auth whoami
+cf workers deployments list --worker <name>
+cf r2 objects get <key> --bucket-name <bucket>
+cf email-routing settings get --zone <domain>
+cf containers push --tag <image:tag>
+cf observability tail --worker <name>
+```
+
+Keep Wrangler for work inside a Worker project: `wrangler deploy`,
+`wrangler secret`, `wrangler dev` and Pages deploys. `cf` refuses to deploy a
+project that still has a Wrangler config until someone runs `cf migrate`, and
+it has no equivalent of `wrangler auth token`, so scripts that need a bearer
+token still get it from Wrangler.
+
 ## Apple development
 
 `xcp --help` covers Xcode targets, groups, files, build settings, and assets.
