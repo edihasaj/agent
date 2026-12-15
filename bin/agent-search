@@ -8,4 +8,11 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
 fi
 
 agent_root="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-exec node "$agent_root/skills/web-search/search.js" "$@"
+skill_dir="$agent_root/skills/web-search"
+# The skill's packages are not committed. Install them from the lockfile when
+# missing, so a fresh clone or a cleaned checkout still searches.
+if [[ ! -d "$skill_dir/node_modules/@mozilla/readability" ]]; then
+  echo "agent-search: installing web-search packages (npm ci)" >&2
+  (cd "$skill_dir" && npm ci --no-audit --no-fund --silent) >&2
+fi
+exec node "$skill_dir/search.js" "$@"
