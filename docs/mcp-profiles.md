@@ -16,7 +16,6 @@ owned launcher. Keep secrets in machine-local environment files, never Git.
 
 - `chrome-devtools` -> `chrome-devtools-mcp@1.7.0 --autoConnect`
 - `recall` -> local Recall app MCP runtime (installer-owned; `recall setup --mcp-transport http` points clients at the daemon's shared `http://127.0.0.1:7890/mcp`)
-- `mission-runtime` -> native HTTP to the Studio's shared `http://127.0.0.1:4317/mcp`, only on the Macs in its `hosts` list; token read from `~/.config/mission-runtime/control-token` (`token-file` auth). A Mac other than the Studio also needs the SSH port forward named in its `needs` field
 - `routed` -> native HTTP to the `routed-ops` Cloudflare Worker (URL in `manager/configs/mcps.json`, token-file auth via `~/.config/routed/worker-token`, zero local server overhead), host-scoped in `manager/configs/mcps.json`; CLI `routed pick --json` is primary and this shared HTTP MCP is the fallback
 - `zapfeed` -> native HTTP to `https://zapfeed.io/api/mcp`, with an owner-only token file at `~/.config/zapfeed/mcp-token`; the stdio launcher remains an optional fallback
 - `notion` -> native HTTP to `https://mcp.notion.com/mcp` (global but host-scoped to `macbook-server`; OAuth with dynamic client registration, no API key; log in once per CLI there, e.g. `claude mcp login notion` / `codex mcp login notion`)
@@ -107,8 +106,7 @@ process to strand.
 Manifest policy is explicit:
 
 - `global`: reconcile the user-global entry. Use only HTTP services (remote or
-  shared local loopback such as `mission-runtime` and `routed`) that do not
-  start a per-chat local process.
+  shared local loopback) that do not start a per-chat local process.
   An optional `hosts` list (hostnames, case-insensitive, `.local` ignored)
   limits that to named machines; every other machine removes the entry.
   `AGENT_SETUP_HOST` overrides the detected hostname for testing.
@@ -121,7 +119,7 @@ Manifest policy is explicit:
 
 HTTP auth has two managed forms. `bearer-env` names an environment variable
 (inherited by the client). Prefer `token-file` for global API-key services: it names an owner-only file under the home folder
-(`~/.config/mission-runtime/control-token`); the sync renders Codex
+(`~/.config/routed/worker-token`); the sync renders Codex
 `http_headers_helper` and Claude `headersHelper` commands that read it on every
 connection, so no token enters client configuration and rotation needs no
 resync. Sync reports `missing-auth` for a missing, invalid or insecure token file;
