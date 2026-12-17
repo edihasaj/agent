@@ -105,13 +105,13 @@ elsewhere; a duplicate drifts and then breaks silently.
 The main session is the one Edi talks to. You are a worker when your prompt starts with the `[routed worker]` header (routed adds it) or when your runtime tells you that you are a subagent or child of another agent. Routed launchers (the Claude `implementer` and `verifier` agents, the Codex launcher roles) are not workers: their single `routed run` is the delegation itself. routed and wieldr also mark worker processes with `ROUTED_WORKER=1`, and routed's guard enforces the rules below.
 
 ### Main session: delegate by default
-- This file explicitly asks for sub-agents, delegation and parallel agent work: split any task that is more than a quick fix or a single check, and hand its bounded parts to routed workers. No per-task permission is needed.
+- This file explicitly asks for sub-agents, delegation and parallel agent work. Start a routed worker as soon as you see an independent task, including tests, research or review. Do not wait for a large project.
 - Keep in the main session:
-  - quick fixes, single checks and a few tool calls you already know;
+  - a single check or a small, self-contained fix;
   - a quick step that your very next action depends on;
   - requirements, architecture, integration, final decisions and tightly coupled diagnosis;
   - secrets, production, money, destructive operations, pushes, merges, deploys and external messages;
-  - work whose brief would take as long as doing it.
+  - work with no independent part.
 - Delegate the rest: multi-file implementation, tests and reproductions, searches across many files or logs, web and docs research, preliminary review, and independent review of nontrivial or risky changes.
 - Run workers in the background and keep working. Parallel writers get disjoint files or separate worktrees.
 - Brief every worker with the goal, the absolute repository or worktree path, owned files, acceptance commands and forbidden actions.
