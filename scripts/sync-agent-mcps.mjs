@@ -405,9 +405,13 @@ function main() {
   for (const name of options.excluded) {
     if (!managedNames.has(name)) throw new Error(`cannot exclude unmanaged MCP: ${name}`);
   }
+  const cliDetected = (cli) =>
+    cli === "gemini"
+      ? executableExists("gemini") || executableExists("agy") || executableExists("antigravity")
+      : executableExists(cli);
   const selectedClis = options.clis.length > 0
     ? options.clis
-    : supportedClis.filter(executableExists);
+    : supportedClis.filter(cliDetected);
   let failures = 0;
   let matched = 0;
   let changed = 0;
@@ -418,6 +422,12 @@ function main() {
 
   for (const cli of selectedClis) {
     if (!executableExists(cli)) {
+      if (!options.publicOnly && cli === "gemini" && cliDetected("gemini")) {
+        const hasRequires = (server) => (server.requires || []).every((command) => executableExists(expand(command)));
+        const drift = syncAntigravityMcp(userHome, servers, options.check, hostName, options.excluded, desiredConfig, normalize, hasRequires);
+        if (options.check) failures += drift;
+        else changed += drift;
+      }
       process.stdout.write(`skip: ${cli} executable missing\n`);
       skipped += 1;
       continue;

@@ -86,6 +86,19 @@ is_supported_cli() {
   return 1
 }
 
+# A CLI counts as installed when its command resolves. Antigravity ships
+# `agy`/`antigravity` instead of the legacy `gemini` binary.
+cli_detected() {
+  case "$1" in
+    gemini)
+      command -v gemini >/dev/null 2>&1 ||
+        command -v agy >/dev/null 2>&1 ||
+        command -v antigravity >/dev/null 2>&1
+      ;;
+    *) command -v "$1" >/dev/null 2>&1 ;;
+  esac
+}
+
 append_cli() {
   local candidate="$1"
   local existing
@@ -113,7 +126,7 @@ elif [[ "${#requested_clis[@]}" -gt 0 ]]; then
   done
 else
   for cli_name in "${supported_clis[@]}"; do
-    if command -v "$cli_name" >/dev/null 2>&1; then
+    if cli_detected "$cli_name"; then
       append_cli "$cli_name"
     else
       missing_clis+=("$cli_name")
@@ -167,20 +180,24 @@ instruction_args=()
 [[ "$mode" == "check" ]] && instruction_args+=(--check)
 [[ "$include_private" -eq 0 ]] && instruction_args+=(--public-only)
 instruction_args+=(--cli home)
-for cli_name in "${selected_clis[@]}"; do
-  instruction_args+=(--cli "$cli_name")
-done
+if [[ "${#selected_clis[@]}" -gt 0 ]]; then
+  for cli_name in "${selected_clis[@]}"; do
+    instruction_args+=(--cli "$cli_name")
+  done
+fi
 
 registry_args=()
 use_shared=0
 use_claude=0
-for cli_name in "${selected_clis[@]}"; do
-  if [[ "$cli_name" == "claude" ]]; then
-    use_claude=1
-  else
-    use_shared=1
-  fi
-done
+if [[ "${#selected_clis[@]}" -gt 0 ]]; then
+  for cli_name in "${selected_clis[@]}"; do
+    if [[ "$cli_name" == "claude" ]]; then
+      use_claude=1
+    else
+      use_shared=1
+    fi
+  done
+fi
 [[ "$use_shared" -eq 1 ]] && registry_args+=(--registry shared)
 [[ "$use_claude" -eq 1 ]] && registry_args+=(--registry claude)
 
@@ -196,10 +213,10 @@ fi
 mcp_args=()
 [[ "$mode" == "check" ]] && mcp_args+=(--check)
 [[ "$include_private" -eq 0 ]] && mcp_args+=(--public-only)
-for cli_name in "${selected_clis[@]}"; do
-  mcp_args+=(--cli "$cli_name")
-done
 if [[ "${#selected_clis[@]}" -gt 0 ]]; then
+  for cli_name in "${selected_clis[@]}"; do
+    mcp_args+=(--cli "$cli_name")
+  done
   if command -v node >/dev/null 2>&1; then
     node "$repo_root/scripts/sync-agent-mcps.mjs" "${mcp_args[@]}"
   else
@@ -209,10 +226,10 @@ fi
 
 settings_args=()
 [[ "$mode" == "check" ]] && settings_args+=(--check)
-for cli_name in "${selected_clis[@]}"; do
-  settings_args+=(--cli "$cli_name")
-done
 if [[ "${#selected_clis[@]}" -gt 0 ]]; then
+  for cli_name in "${selected_clis[@]}"; do
+    settings_args+=(--cli "$cli_name")
+  done
   if command -v node >/dev/null 2>&1; then
     node "$repo_root/scripts/sync-agent-settings.mjs" "${settings_args[@]}"
   else
@@ -254,9 +271,11 @@ if [[ "$mode" == "sync" ]]; then
   fi
   verify_instruction_args=(--check --cli home)
   [[ "$include_private" -eq 0 ]] && verify_instruction_args+=(--public-only)
-  for cli_name in "${selected_clis[@]}"; do
-    verify_instruction_args+=(--cli "$cli_name")
-  done
+  if [[ "${#selected_clis[@]}" -gt 0 ]]; then
+    for cli_name in "${selected_clis[@]}"; do
+      verify_instruction_args+=(--cli "$cli_name")
+    done
+  fi
   "$repo_root/scripts/sync-agent-instructions.sh" "${verify_instruction_args[@]}"
   if [[ "${#selected_clis[@]}" -gt 0 && -x "$(command -v node 2>/dev/null || true)" ]]; then
     verify_mcp_args=(--check)

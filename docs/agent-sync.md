@@ -160,8 +160,9 @@ checkout alone does not deliver instructions into a private job home.
 
 ## Private instruction overlays
 
-The user-level instruction files (`~/AGENTS.md`, `~/.claude/CLAUDE.md`,
-`~/.codex/AGENTS.md`, ...) are symlinks to the public `AGENTS.MD`. Rules that
+When no private overlay applies, the user-level instruction files (`~/AGENTS.md`,
+`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`,
+`~/.gemini/GEMINI.md`) are all symlinks to the public `AGENTS.MD`. Rules that
 depend on private tooling do not belong in that public file. Put them in
 `manager/instructions/<name>.md` instead, and gate each file with a first line:
 
@@ -172,14 +173,29 @@ depend on private tooling do not belong in that public file. Put them in
 ```
 
 `sync-agent-instructions.sh` appends an overlay only on machines where every
-listed command resolves with `command -v`. When at least one overlay applies,
-the destination becomes a generated regular file (marker line, canonical text,
-then each overlay under an `<!-- overlay: name.md -->` comment). When none
-apply, the symlink is restored. `--check` fails on a stale render; the
-post-merge hook and on-demand reconciliation re-render after either repository
-updates. `--public-only` skips overlays. Preserved pointer files are left alone.
+listed command resolves with `command -v`. When at least one overlay applies, a
+**single** generated file (marker line, canonical text, then each overlay under
+an `<!-- overlay: name.md -->` comment) is written at `~/AGENTS.md`, and every
+other selected target becomes a symlink pointing directly at it — one rendered
+copy, not one per CLI. Old per-CLI generated copies from the previous behavior
+are migrated to symlinks on the next sync; `--check` reports them as drift. If
+`~/AGENTS.md` is a user-preserved non-generated regular file (e.g. a custom
+pointer), it is never overwritten and each target keeps its own generated copy
+instead. When no overlay applies (or with `--public-only`), every target
+reverts to a symlink to the canonical `AGENTS.MD`. `--check` fails on a stale
+render; the post-merge hook and on-demand reconciliation re-render after either
+repository updates. Preserved pointer files are left alone.
 
-Verify on a machine: `grep -c '<!-- overlay:' ~/.claude/CLAUDE.md`.
+`gemini` (Antigravity) is detected as `gemini`, `agy` or `antigravity` on PATH,
+in both `sync-agent-instructions.sh` and `setup-agent.sh`. Because Antigravity
+caps per-file instructions, the sync fails loudly whenever `gemini` is selected
+and the effective file (the render, or the canonical file without overlays)
+exceeds `AGENT_INSTRUCTIONS_MAX_GEMINI_BYTES` (default 24,000 bytes) instead of
+letting Antigravity silently truncate it. Keep `AGENTS.MD` plus the manager
+overlays comfortably under that cap.
+
+Verify on a machine: `grep -c '<!-- overlay:' ~/.claude/CLAUDE.md` (it follows
+the symlink into `~/AGENTS.md`).
 
 ## Adding an MCP later
 
