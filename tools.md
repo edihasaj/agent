@@ -20,6 +20,7 @@ with `--help` for its current surface.
 | Xcode project generation | `xcodegen` | Generates projects from YAML specifications |
 | Native debugging | `lldb` | Attaches to a running app to inspect its state |
 | Notes | `obsidian` | Operates the `main` vault |
+| Durable memory | `recall` | Cross-agent memory MCP + hooks (`recall --help` for install/repair) |
 | Persistent terminals | `tmux` | Holds interactive sessions |
 | Editor | `code <path>` | Opens a file or directory |
 
@@ -244,6 +245,17 @@ axe tap --udid <udid> -x <x> -y <y>
 ## Obsidian
 
 Pass `vault="main"` to `obsidian` commands to select the main vault.
+
+## Recall
+
+`recall` manages durable memory MCP + agent hooks across hosts. Install, repair, or remove through the CLI itself (run `recall --help` for current options):
+
+```bash
+recall setup                   # install or refresh MCP, hooks, and rules
+recall doctor --fix            # diagnose and repair local Recall setup
+recall setup --uninstall-hooks # remove Recall hooks and managed rules
+recall setup --no-claude-md    # skip the Claude override (or RECALL_SETUP_SKIP_CLAUDE_MD=1)
+```
 
 ## Terminal sessions
 

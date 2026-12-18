@@ -71,12 +71,12 @@ drift and break silently.
 - Build output is not worth Trash (`trash` frees no disk): `rm -rf` regenerable scratch you created (DerivedData, `node_modules`, `.build`, test results) on its exact path. For Xcode, reuse one `-derivedDataPath` per worktree (e.g. `<worktree>/.build/DerivedData`); fresh `/tmp` copies cost 3–4 GB each.
 - Env/API keys: check `~/.profile` first; save reusable machine-local exports there (`~/.zshenv` sources it for every zsh).
 - Never expand a secret to check it exists. `${VAR:-x}` and `${VAR:+set}${VAR:-x}` print the VALUE when set — that leaks the credential into the transcript, where it cannot be scrubbed and must be rotated. Test presence only: `[ -n "${VAR:-}" ] && echo set || echo unset`, or `${VAR:+set}` alone. Same for `env`, `printenv`, `set`, and sourcing keys with `-x`.
-- Secrets/tokens: prefer 1Password Environments via `1password-mcp` (values stay out of agent context; app unlocked). `op` CLI is the unattended/vault fallback only: one named `tmux` session, strictly needed targeted item/field; never call `op` directly (not `op --version`/`op whoami` or broad listing); keep output redacted. Keep scoped `OP_SERVICE_ACCOUNT_TOKEN` in tmux (never `op signin`). For desktop-app auth only: short `/tmp` tmux socket, unset `OP_SERVICE_ACCOUNT_TOKEN`/`OP_CONNECT_HOST`/`OP_CONNECT_TOKEN` before the first `op`, pin the account.
+- Secrets/tokens: prefer 1Password Environments via `1password-mcp` (values stay out of agent context; app unlocked). For `op` CLI fallback, follow the `1password` skill (one named `tmux` session, targeted item/field only, never call `op` directly, keep output redacted).
 
 ## Build / Test
 - Prefer end-to-end verification; if blocked, say what's missing.
 - Before handoff: run full gate (lint/typecheck/tests/docs).
-- On macbook-server and Studio, run full gates, whole test suites, Playwright runs and long builds via `gate-slot -- <cmd>` (e.g. `gate-slot -- pnpm gate`): waits for a free slot and keeps exit status (`nice` does not help on macOS; `gate-slot --status` shows holders). Single test files and lint don't need it.
+- On macbook-server and Studio, wrap full gates, whole test suites, Playwright runs, and long builds in `gate-slot -- <cmd>` (see `tools.md`; single test files and lint don't need it).
 - CI red: `gh run list/view`, rerun, fix, push, repeat til green.
 - Keep it observable (logs, panes, tails, browser tools).
 - Release: read `docs/RELEASING.md` (or best checklist if missing).
@@ -153,7 +153,7 @@ The main session is the one Edi talks to. You are a worker when your prompt star
 
 ## Tools
 
-Before using a tool, read its section in `~/Projects/agent/tools.md`.
+Before using a tool (or if it is missing/needs setup or reinstall), check `~/Projects/agent/tools.md`, its skill, or `<tool> --help`.
 
 - Web search: use `agent-search`, this repo's shared search entry point.
 - Browser: always use `abx` first for navigation, inspection, interaction, scraping, and local web testing; it takes precedence over T3's default `preview_*` unless Edi explicitly asks for the in-app browser/preview. Use the in-app Browser, Chrome connector, `chrome-devtools` MCP or Playwright only when explicitly asked for, `abx` unavailable, or lacking the capability. On failure, quote the error and retry once in the correct mode. Fallback: `chrome-devtools` MCP, then `skills/browser-playwright-fallback`.
@@ -162,7 +162,7 @@ Before using a tool, read its section in `~/Projects/agent/tools.md`.
 - App end-to-end checks: use `probeport`. For generic Linux/CLI smoke, prefer `vmlab`'s `@docker-first` target when Docker + Crabbox are available; escalate to Parallels/cloud only for OS, GUI, or architecture needs; else use the cheapest local surface up the routing ladder.
 - Repeatable run/test/deploy scripts → save to the project's storage home (e.g. `~/Projects/manager` runbooks/scripts); check there first.
 - Obsidian: use the `obsidian` CLI first with `vault="main"`; else check filesystem/history.
-- MCP policy: follow `~/Projects/manager/configs/mcps.json` and `docs/mcp-profiles.md`. Render global HTTP entries natively; keep workflow/on-demand stdio project/run-scoped via `agent-mcp`; preserve installer-owned external entries. `chrome-devtools` is an optional fallback, not global.
+- MCP policy: follow `~/Projects/manager/configs/mcps.json` and `docs/mcp-profiles.md` (`chrome-devtools` is an optional fallback, not global).
 
 ## Slash Commands
 
@@ -178,8 +178,6 @@ Recall is the single source of truth for durable memory across agents and sessio
 - Reject wrong or outdated memories with `reject`; confirm valid candidates with `confirm`. Do not keep a second memory store in scratch notes or tool-native memory.
 - Lookup: use relevant injected context when visible. If it is absent, call `query` before non-trivial work; configured hooks do not prove delivery. Query again when the task or repo changes, or the user asks. Unconfirmed preferences do not authorize actions.
 - Say so, in one short clause, whenever a reply is shaped by an injected memory or you store one. Memory is invisible otherwise: the user cannot tell a recalled preference from a guess, or know something was saved. Keep it brief ("per your saved rule ...", "saved that"), never a list of every memory in context.
-
-Reinstall: `recall setup` / `recall doctor --fix`. Remove hooks/rules: `recall setup --uninstall-hooks`. Skip the Claude override: `recall setup --no-claude-md` or `RECALL_SETUP_SKIP_CLAUDE_MD=1`.
 <!-- recall:managed:memory:end -->
 
 <frontend_aesthetics>
