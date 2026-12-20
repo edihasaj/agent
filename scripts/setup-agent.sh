@@ -237,6 +237,13 @@ if [[ "${#selected_clis[@]}" -gt 0 ]]; then
   fi
 fi
 
+# Model ids and context limits reach opencode and the Codex local profile through generated files.
+# Refresh them with the checkout, because routed reads the same ids straight from manager.
+model_clients="$repo_root/../manager/scripts/macos/configure-t3code.py"
+if [[ "$mode" == "sync" && "$include_private" -eq 1 && "$platform" == "macos" && -f "$model_clients" ]]; then
+  python3 "$model_clients" --model-clients || echo "warning: local model client refresh failed" >&2
+fi
+
 maintenance_args=()
 [[ "$mode" == "check" ]] && maintenance_args+=(--check)
 [[ "$include_private" -eq 0 ]] && maintenance_args+=(--public-only)

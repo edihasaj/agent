@@ -106,6 +106,10 @@ SessionStart (Claude Code) ──> session-start-sync
   the managed `post-merge`/`post-rewrite` hook, which reconciles the checked-out
   instructions, skills, MCP policy and runtime settings at once. Hooks
   preserve Git's exit status.
+- On macOS the same step runs `manager/scripts/macos/configure-t3code.py --model-clients`. It rewrites the
+  generated opencode config (`~/.t3/opencode/opencode.json`) and Codex local profile when their tracked source
+  changed, so a new local model id or context limit arrives together with the routed config that uses it. It never
+  creates either file, and a failure only prints a warning.
 - Reconciliation (`--reconcile-only`, also used by the hooks and after any
   `--auto` fast-forward) applies the checked-out configuration, including
   uncommitted changes and local commits. It does not fetch, merge, stash, or
