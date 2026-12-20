@@ -127,6 +127,7 @@ The main session is the one Edi talks to. You are a worker when your prompt star
 | `researcher` | web and docs research | `research` |
 | `verifier` | independent final review | `review` |
 
+- Review a nontrivial or risky change with `verifier` and `explorer` (`review`) in parallel, same brief, then check both lists. The explorer usually runs on the free local Sparks and finds bugs the verifier misses.
 - routed picks every worker's model from live capacity and the cost ladders in `~/Projects/manager/configs/routed/routing.toml`; never choose a worker's model, provider, account or fallback yourself.
 - T3 (`delegate_task` available): `routed pick <role> --task <label> --cwd <repo> --json`, then `delegate_task` with `target` = returned `delegate` verbatim (MCP fallback: `pick_worker`). One `routed pick` per `delegate_task`; never reuse a pick across parallel workers.
 - Claude Code: `routed run <role> --task <label> --cwd <repo> --max-minutes 110 --json` from Bash, brief on stdin in a quoted heredoc, `run_in_background: true`, timeout 7200000 so routed's limit fires first. The `implementer`/`verifier` agents wrap it for work under ~9 minutes.
