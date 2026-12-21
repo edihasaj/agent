@@ -133,7 +133,7 @@ The main session is the one Edi talks to. You are a worker when your prompt star
 - Claude Code: `routed run <role> --task <label> --cwd <repo> --max-minutes 110 --json` from Bash, brief on stdin in a quoted heredoc, `run_in_background: true`, timeout 7200000 so routed's limit fires first. The `implementer`/`verifier` agents wrap it for work under ~9 minutes.
 - Codex: `spawn_agent` the role of the same name with `fork_turns="none"` (routed launchers), or `routed run` in an exec session. Always name a role.
 - `routed run` exit codes (`routed pick`: 0 picked, 2 no target, 4 refused, 1/64 errors): 0 done; 1 worker failed/timed out — read its log, correct or escalate; 2 no target — report reasons, use `fallback_implementer` only if it cannot wait; 3 usage/config error — fix the command, fall back only if routed is broken; 4 refused (this session is a worker) — do it yourself.
-- Escalate with `--exclude <target>` after a start failure, or when work is still wrong after one correction.
+- Escalate with `--exclude <target>` after a start failure, or when work is still wrong after one correction. The exclusion covers that task only; start every new task without `--exclude`, even after an earlier failure on that target.
 - Generic/native subagents — Claude's `general-purpose`, `fork`, `Explore`, `Plan`, unnamed spawns; Antigravity's `invoke_subagent` (`self`, `research`, unnamed) — run on the main model, bypass routing and are blocked by the hooks. Antigravity's `image-generator` is the only allowed native exception.
 - An explicit user model choice skips routed for that worker only; a named account becomes `--instances <account>`.
 
