@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-22
+
+- New shared command `worktree-sweep` removes finished git worktrees without
+  losing work. Only content on the remote counts as saved; anything else is
+  kept, or bundled and restore-tested first with `--archive`.
+
 ## 2026-12-15
 
 - `tools.md` has a Cloudflare section: use the Cloudflare CLI, `cf`, for

@@ -82,6 +82,29 @@ gate-slot --status        # who holds each slot and for how long
   gates do not deadlock.
 - Exit status is the command's own; 125 means `gate-slot` itself failed.
 
+## Worktree cleanup (`worktree-sweep`)
+
+`worktree-sweep` (`bin/worktree-sweep`, linked into `~/.local/bin`) removes
+finished linked worktrees of one repository without losing work:
+
+```sh
+git fetch --prune
+worktree-sweep --repo ~/Projects/<repo>                    # list only
+worktree-sweep --repo ~/Projects/<repo> --apply            # remove what is saved
+worktree-sweep --repo ~/Projects/<repo> --apply --archive <dir>
+```
+
+- Only content reachable from the remote counts as saved. Local branches,
+  stashes and the snapshot refs some agent tools keep do not, so do not check
+  with `git log --all`.
+- Unsaved work is kept. With `--archive` it is bundled first, and the bundle
+  must restore in an empty repository before anything is removed.
+- It keeps worktrees that are locked, in use by a running process, changed in
+  the last 24 hours (`--min-idle-hours`), or that hold ignored files which are
+  not build output and differ from the main checkout. Name a disposable ignored
+  folder with `--discard-ignored`.
+- Restore one snapshot: `git fetch <file>.bundle '<ref from the .tsv>:refs/heads/<name>'`.
+
 ## Web search
 
 `agent-search` is the shared entry point for agent web research. It delegates

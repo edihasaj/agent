@@ -27,6 +27,7 @@ test("helper sync installs committer into the user executable directory", (conte
   const search = join(home, '.local', 'bin', 'agent-search');
   assert.equal(readlinkSync(search), agentSearch);
   assert.equal(readlinkSync(join(home, ".local", "bin", "gate-slot")), resolve("bin/gate-slot"));
+  assert.equal(readlinkSync(join(home, ".local", "bin", "worktree-sweep")), resolve("bin/worktree-sweep"));
   const help = spawnSync(search, ['--help'], { encoding: 'utf8', cwd: home });
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /Usage: agent-search/);
