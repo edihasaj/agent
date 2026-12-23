@@ -89,7 +89,7 @@ drift and break silently.
 - Use `trash` for deletes. Destructive ops forbidden unless explicit (`reset --hard`, `clean`, `restore`, `rm`, …).
 - Remotes under `~/Projects`: prefer HTTPS; flip SSH->HTTPS before pull/push.
 - Commit with `./scripts/committer` if present, else `committer` on PATH; pass explicit paths so only those files are staged.
-- Commit identity: use what git is configured to use in that repo, including per-folder `includeIf` configs (a client folder can commit as its own account); otherwise global `edihasaj <edihasaj@gmail.com>`. Check `git config user.name user.email` before the first commit in an unfamiliar repo; never override with `-c user.*` or `--author`. For `gh` in a folder with its own account, source its `env.sh`, not the global `gh` account.
+- Commit identity: use what git is configured to use in that repo, including per-folder `includeIf` configs (a client folder can commit as its own account); otherwise global `edihasaj <edihasaj@gmail.com>`. Check `git config --get user.name && git config --get user.email` before the first commit in an unfamiliar repo; never override with `-c user.*` or `--author`. For `gh` in a folder with its own account, source its `env.sh`, not the global `gh` account.
 - Don't delete/rename unexpected stuff; stop + ask.
 - No repo-wide S/R scripts; keep edits small/reviewable.
 - Avoid manual `git stash`; if Git auto-stashes during pull/rebase, that's fine (hint, not guardrail).
