@@ -14,8 +14,7 @@ export async function loadPrivateConfig(path = process.env.AGENT_SEARCH_CONFIG |
   catch { throw new Error("Private search configuration must contain valid JSON"); }
 }
 
-export async function fetchPrivateResults(query, count, options = {}) {
-  const config = options.config === undefined ? await loadPrivateConfig() : options.config;
+function privateOrigin(config) {
   if (!config) throw new Error("Private search is not configured; install ~/.config/agent-search/client.json");
   let base;
   try { base = new URL(config.url); } catch { throw new Error("Invalid private search origin"); }
@@ -23,6 +22,35 @@ export async function fetchPrivateResults(query, count, options = {}) {
     throw new Error("Private search requires an HTTPS origin without credentials or a path");
   }
   if (typeof config.token !== "string" || !/^[A-Za-z0-9_-]{32,256}$/.test(config.token)) throw new Error("Invalid private search identity");
+  return base;
+}
+
+// Validates this machine's search identity without spending a search. Returns
+// the problem as text, never the token. `reachable: false` means the network
+// or service failed, which says nothing about the configuration.
+export async function checkPrivateSearch(options = {}) {
+  try {
+    const config = options.config === undefined ? await loadPrivateConfig(options.configPath) : options.config;
+    const base = privateOrigin(config);
+    let response;
+    try {
+      response = await (options.fetchImpl ?? fetch)(new URL("/health", base), {
+        headers: { Accept: "application/json", Authorization: "Bearer " + config.token, "User-Agent": "EdiAgentSearch/1.0" },
+        redirect: "error", signal: AbortSignal.timeout(options.timeout ?? 10_000),
+      });
+      await response.body?.cancel();
+    } catch { return { ok: true, reachable: false, message: "configured; service not reachable now" }; }
+    if (response.status === 404) return { ok: false, reachable: true, message: "no search service at the configured url (HTTP 404)" };
+    // The service itself answers 401. A 403 comes from the network edge.
+    if (response.status === 401) return { ok: false, reachable: true, message: "the service rejected this machine's token" };
+    if (!response.ok) return { ok: true, reachable: false, message: `configured; service returned HTTP ${response.status}` };
+    return { ok: true, reachable: true, message: "configured; token accepted" };
+  } catch (error) { return { ok: false, reachable: false, message: error.message }; }
+}
+
+export async function fetchPrivateResults(query, count, options = {}) {
+  const config = options.config === undefined ? await loadPrivateConfig() : options.config;
+  const base = privateOrigin(config);
   const url = new URL("/search", base);
   url.searchParams.set("q", query);
   url.searchParams.set("count", String(count));

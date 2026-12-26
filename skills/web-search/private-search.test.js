@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fetchPrivateResults } from "./private-search.js";
+import { checkPrivateSearch, fetchPrivateResults } from "./private-search.js";
 import { fetchSearchResults } from "./search.js";
 import { loadPrivateConfig } from "./private-search.js";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { chmod, mkdtemp, writeFile, rm } from "node:fs/promises";
 
 const config = { url: "https://search.example.org", token: "test-token-".repeat(8) };
 
@@ -89,4 +89,32 @@ test("malformed configuration errors do not echo private file contents", async t
     assert.ok(!error.message.includes('synthetic-private-value'));
     return true;
   });
+});
+
+test("the machine check separates a broken identity from an unreachable service", async t => {
+  const directory = await mkdtemp('/tmp/agent-search-check-test-');
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const never = async () => { throw new Error('must not call'); };
+  const configPath = directory + '/client.json';
+  const missing = await checkPrivateSearch({ configPath, fetchImpl: never });
+  assert.equal(missing.ok, false);
+  assert.match(missing.message, /not configured/);
+  await writeFile(configPath, JSON.stringify(config));
+  await chmod(configPath, 0o644);
+  const exposed = await checkPrivateSearch({ configPath, fetchImpl: never });
+  assert.equal(exposed.ok, false);
+  assert.match(exposed.message, /owner-only/);
+  await chmod(configPath, 0o600);
+  let request;
+  const answer = status => async (url, options) => { request = { url, options }; return new Response('{}', { status }); };
+  assert.deepEqual(await checkPrivateSearch({ configPath, fetchImpl: answer(200) }), { ok: true, reachable: true, message: 'configured; token accepted' });
+  assert.equal(request.url.href, config.url + '/health');
+  assert.equal(request.options.redirect, 'error');
+  assert.equal((await checkPrivateSearch({ configPath, fetchImpl: answer(401) })).ok, false);
+  assert.equal((await checkPrivateSearch({ configPath, fetchImpl: answer(404) })).ok, false);
+  assert.equal((await checkPrivateSearch({ configPath, fetchImpl: answer(403) })).ok, true);
+  assert.deepEqual(await checkPrivateSearch({ configPath, fetchImpl: answer(503) }), { ok: true, reachable: false, message: 'configured; service returned HTTP 503' });
+  const offline = await checkPrivateSearch({ configPath, fetchImpl: async () => { throw new TypeError(config.token); } });
+  assert.equal(offline.ok, true);
+  assert.ok(!JSON.stringify(offline).includes(config.token));
 });

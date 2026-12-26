@@ -3,12 +3,16 @@ set -euo pipefail
 
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   echo 'Usage: agent-search "query" [-n 1-20] [--content] [--profile web|code|science] [--engines names] [--provider searxng|brave]'
+  echo '       agent-search --check   verify this machine can use private search, without searching'
   echo 'Uses private SearXNG by default. Paid Brave requires explicit selection.'
   exit 0
 fi
 
 agent_root="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 skill_dir="$agent_root/skills/web-search"
+if [[ "${1:-}" == "--check" ]]; then
+  exec node "$skill_dir/check.js"
+fi
 # The skill's packages are not committed. Install them from the lockfile when
 # missing, so a fresh clone or a cleaned checkout still searches.
 if [[ ! -d "$skill_dir/node_modules/@mozilla/readability" ]]; then

@@ -115,6 +115,7 @@ to the canonical `skills/web-search/search.js` implementation.
 agent-search "query" -n 5
 agent-search "query" --profile code
 agent-search "query" --content
+agent-search --check   # config and token are valid on this machine; no search
 ```
 
 Private SearXNG is the default. Its endpoint and token come from the owner-only

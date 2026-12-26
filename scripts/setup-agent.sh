@@ -176,6 +176,16 @@ else
   "$repo_root/scripts/sync-agent-helpers.sh"
 fi
 
+# The private search token cannot be installed from this public repository, so
+# sync only warns. --check fails, because agents on this machine cannot search.
+search_status=0
+if [[ "$include_private" -eq 1 ]] && command -v node >/dev/null 2>&1; then
+  "$repo_root/bin/agent-search" --check || search_status=1
+  if [[ "$search_status" -ne 0 ]]; then
+    echo "warning: web search does not work here; see manager/docs/agent-search-cloudflare-2026-10-26.md" >&2
+  fi
+fi
+
 instruction_args=()
 [[ "$mode" == "check" ]] && instruction_args+=(--check)
 [[ "$include_private" -eq 0 ]] && instruction_args+=(--public-only)
@@ -297,6 +307,11 @@ if [[ "$mode" == "sync" ]]; then
     done
     node "$repo_root/scripts/sync-agent-settings.mjs" "${verify_settings_args[@]}"
   fi
+fi
+
+if [[ "$mode" == "check" && "$search_status" -ne 0 ]]; then
+  echo "Agent setup check failed: private web search." >&2
+  exit 1
 fi
 
 echo "Agent setup complete."

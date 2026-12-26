@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-26
+
+- New `agent-search --check` verifies that a machine can use private search: the
+  token file exists, is owner-only, and the service accepts it. It does not run
+  a search or print the token. `setup-agent.sh --check` now fails when it does
+  not pass; before, a machine without the file was reported as healthy. A
+  normal sync only warns, and an unreachable service is not a failure.
+
 ## 2026-12-22
 
 - New shared command `worktree-sweep` removes finished git worktrees without
