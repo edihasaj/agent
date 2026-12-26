@@ -118,3 +118,20 @@ test("the machine check separates a broken identity from an unreachable service"
   assert.equal(offline.ok, true);
   assert.ok(!JSON.stringify(offline).includes(config.token));
 });
+
+test("a busy service is retried after its short wait, within a limit", async () => {
+  const busy = () => new Response("{}", { status: 429, headers: { "Retry-After": "3" } });
+  const waits = [];
+  let calls = 0;
+  const sleep = async ms => { waits.push(ms); };
+  const results = await fetchPrivateResults("hello", 1, { config, sleep, fetchImpl: async () => {
+    calls++;
+    return calls < 3 ? busy() : Response.json({ results: [{ title: "One", url: "https://example.org/1" }] });
+  } });
+  assert.equal(results.length, 1);
+  assert.equal(calls, 3);
+  assert.ok(waits.length === 2 && waits.every(ms => ms >= 3000 && ms <= 4000));
+  calls = 0;
+  await assert.rejects(fetchPrivateResults("hello", 1, { config, sleep, fetchImpl: async () => { calls++; return busy(); } }), /HTTP 429; retry after 3 seconds/);
+  assert.equal(calls, 7);
+});

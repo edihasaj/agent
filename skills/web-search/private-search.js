@@ -2,6 +2,9 @@ import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+const MAX_BUSY_WAIT_SECONDS = 5;
+const MAX_BUSY_RETRIES = 6;
+
 export async function loadPrivateConfig(path = process.env.AGENT_SEARCH_CONFIG || join(homedir(), ".config/agent-search/client.json")) {
   let info;
   try { info = await stat(path); }
@@ -56,10 +59,21 @@ export async function fetchPrivateResults(query, count, options = {}) {
   url.searchParams.set("count", String(count));
   if (options.profile) url.searchParams.set("profile", options.profile);
   if (options.engines) url.searchParams.set("engines", options.engines);
-  const response = await (options.fetchImpl ?? fetch)(url, {
-    headers: { Accept: "application/json", Authorization: "Bearer " + config.token, "User-Agent": "EdiAgentSearch/1.0" },
-    redirect: "error", signal: AbortSignal.timeout(170_000),
-  });
+  const sleep = options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
+  let response;
+  for (let attempt = 0; ; attempt++) {
+    response = await (options.fetchImpl ?? fetch)(url, {
+      headers: { Accept: "application/json", Authorization: "Bearer " + config.token, "User-Agent": "EdiAgentSearch/1.0" },
+      redirect: "error", signal: AbortSignal.timeout(170_000),
+    });
+    // A short wait means the engines are only busy or spacing requests, for
+    // example during parallel searches. Longer waits are real pauses.
+    const wait = Number(response.headers.get("retry-after"));
+    if (response.status !== 429 || !(wait > 0 && wait <= MAX_BUSY_WAIT_SECONDS) || attempt >= MAX_BUSY_RETRIES) break;
+    await response.body?.cancel();
+    // Jitter keeps parallel searches from colliding again.
+    await sleep(wait * 1000 + Math.random() * 1000);
+  }
   if (!response.ok) {
     await response.body?.cancel();
     const retry = response.headers.get("retry-after");

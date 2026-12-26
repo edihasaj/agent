@@ -7,6 +7,9 @@
   a search or print the token. `setup-agent.sh --check` now fails when it does
   not pass; before, a machine without the file was reported as healthy. A
   normal sync only warns, and an unreachable service is not a failure.
+- `agent-search` waits and retries when the private service is briefly busy (a
+  wait of up to five seconds, at most six times). Parallel searches used to fail
+  with HTTP 429. Longer provider pauses are still reported at once.
 
 ## 2026-12-22
 
