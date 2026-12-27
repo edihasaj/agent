@@ -9,6 +9,9 @@
   rules elsewhere, and reports edited copies and `@` imports. After a CLI update it
   measures how often Claude and Codex really load the rules. `agent doctor` prints
   their checksum, so machines can be compared.
+- `AGENTS.MD` is a quarter shorter. Exit codes and escalation of workers moved to
+  `docs/subagent.md`, browser fallbacks and `vmlab` targets to `tools.md`, and the
+  design rules live only in the `frontend-design` skill.
 
 ## 2026-12-26
 

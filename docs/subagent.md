@@ -3,15 +3,16 @@ summary: 'Agent roles and runtime setup behind the AGENTS.md delegation policy: 
 read_when:
   - Configuring Codex or Claude model roles and coding fallbacks.
   - Delegating implementation or coordinating independent verification.
+  - A routed run or pick exits non-zero or needs escalation.
   - Checking retired tmux agent instructions.
 ---
 
 # Agent roles
 
 Delegation is the default. The policy (what the main session delegates, what it
-keeps, the brief, roles, exit codes, and the rule that workers never start
-workers of their own) lives only in `AGENTS.MD`, section "Delegation and model
-routing". This guide explains the roles and how each runtime is set up. On a
+keeps, the brief, roles, and the rule that workers never start workers of their
+own) lives only in `AGENTS.MD`, section "Delegation and model routing"; exit codes
+and escalation are below. This guide explains the roles and how each runtime is set up. On a
 machine without routed, implement, test and review directly; do not install
 roles or providers just to satisfy this guide.
 
@@ -112,6 +113,33 @@ Do not launch an orchestrator child or a generic/explorer cloud
 child for Qwen-suitable legwork. Pass the specification and necessary evidence without
 unrelated parent history. Parallel workers must own different files. The
 no-nesting rule for workers is in `AGENTS.MD`.
+
+## Exit codes and escalation
+
+| `routed run` exit | Meaning | Do |
+| --- | --- | --- |
+| 0 | Done | Read the real diff, rerun its checks |
+| 1 | Worker failed or timed out | Read its log, correct once or escalate |
+| 2 | No target available | Report the reasons; use `fallback_implementer` only if the work cannot wait |
+| 3 | Usage or config error | Fix the command; fall back only if routed itself is broken |
+| 4 | Refused: this session is a worker | Do the work yourself |
+
+`routed pick` exits 0 for picked, 2 for no target, 4 for refused, and 1 or 64 for
+errors.
+
+- Escalate with `--exclude <target>` after a start failure, or when the work is still
+  wrong after one correction. The exclusion covers that task only: start every new
+  task without `--exclude`, even after an earlier failure on that target.
+- routed picks from live capacity and the cost ladders in
+  `~/Projects/manager/configs/routed/routing.toml`. An account that Edi names becomes
+  `--instances <account>`.
+- In T3 without the CLI, the `pick_worker` MCP tool replaces `routed pick`.
+- Claude Code: `--max-minutes 110` makes routed's own limit fire before the shell's
+  (7200000 ms). The `implementer` and `verifier` agents wrap `routed run` for work
+  under about nine minutes.
+- Codex can also call `routed run` in an exec session. Always name a role.
+- The `explorer` role usually runs on the free local Sparks and finds bugs that the
+  verifier misses, so review risky changes with both.
 
 ## Runtime differences
 

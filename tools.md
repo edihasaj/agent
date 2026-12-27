@@ -180,6 +180,10 @@ ABX_LIVE_CDP_URL=http://127.0.0.1:9223 abx live <cmd>
 `~/Projects/abx/scripts/chrome-debug` relaunches personal Chrome; its approval
 requirement is in `AGENTS.MD`.
 
+When `abx` fails, quote the error and retry once in the correct mode. After that, or
+when it lacks the capability, use the `chrome-devtools` MCP, then
+`skills/browser-playwright-fallback`.
+
 ## Screenshots
 
 `shotport` extracts accessibility text, including scrolled-out content, and
@@ -244,6 +248,10 @@ probeport run change --repo <repo>
 probeport run explore --repo <repo> --url <url>
 vmlab run @docker-first -- <command>
 ```
+
+Use `@docker-first` for generic Linux and CLI smoke tests when Docker and Crabbox are
+available. Escalate to Parallels or cloud only for OS, GUI or architecture needs;
+otherwise use the cheapest local surface.
 
 Each project's testing rules live in a Probeport playbook
 (`~/Projects/manager/qa/playbooks/<repo>.json`): stages, test data, host,
