@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import test from "node:test";
 import {
   advanceOrigin,
+  calls,
   commitFile,
   fixture,
   git,
@@ -65,7 +66,7 @@ test("--auto reports blocked, prints one line, exits 0, and leaves tree unchange
   assert.equal(lines.length, 1);
   assert.match(lines[0], /cannot fast-forward: local changes to README\.md/);
   assert.deepEqual(snapshot(f.manager.local), beforeManager);
-  assert.equal(existsSync(join(f.home, "calls.txt")), false);
+  assert.deepEqual(calls(f), ["doctor"], "checked, not set up");
   const recorded = readState(f);
   assert.equal(recorded.status, "blocked");
   assert.equal(recorded.repos[1].status, "blocked");

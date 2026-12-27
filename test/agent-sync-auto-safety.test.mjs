@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { acquireLock, readLockHolder, releaseLock } from "../scripts/lib/agent-sync-lock.mjs";
-import { advanceOrigin, commitFile, fixture, git, readState, runAuto, snapshot } from "./support/agent-sync-fixture.mjs";
+import { advanceOrigin, calls, commitFile, fixture, git, readState, runAuto, snapshot } from "./support/agent-sync-fixture.mjs";
 
 const SUFFIX = " (informational: do not stash, reset or discard anything to clear this)";
 const MINUTE = 60 * 1000;
@@ -61,7 +61,7 @@ test("--auto refuses a fast-forward that would resurrect a file removed with pla
   assert.equal(git(f.manager.local, ["stash", "list"]), stashes);
   assert.equal(existsSync(join(f.manager.local, "configuration.txt")), false);
   assert.equal(readState(f).repos[1].status, "blocked");
-  assert.equal(existsSync(join(f.home, "calls.txt")), false);
+  assert.deepEqual(calls(f), ["doctor"], "checked, not set up");
 });
 
 test("--auto refuses a fast-forward that would undo a file renamed with plain mv", (context) => {
@@ -189,7 +189,7 @@ test("a failed setup is retried on the next run and reported until it succeeds",
 
   const fourth = runAuto(f);
   assert.equal(fourth.stdout, "");
-  assert.equal(readFileSync(join(f.home, "calls.txt"), "utf8"), "setup\ndoctor\n", "unchanged HEAD is not reconciled again");
+  assert.deepEqual(calls(f), ["setup", "doctor", "doctor"], "unchanged HEAD is checked, not set up again");
 });
 
 test("a setup that outlives its timeout is reported as timed out", (context) => {
@@ -409,4 +409,63 @@ test("an hour-old stamp is outside the thirty-minute throttle", (context) => {
 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(readFileSync(join(f.agent.local, "remote.txt"), "utf8"), "v1\n");
+});
+
+// Another tool or a person can change a machine between two pulls.
+test("--auto repairs a machine that drifted although no checkout moved", (context) => {
+  const f = fixture(context);
+  assert.equal(runAuto(f).stdout, "");
+  assert.deepEqual(calls(f), ["doctor"]);
+  assert.equal("repaired" in readState(f), false);
+
+  rmSync(join(f.home, "AGENTS.md"));
+  const repair = runAuto(f);
+  assert.equal(repair.stdout, "");
+  assert.deepEqual(calls(f), ["doctor", "setup", "doctor"]);
+  assert.equal(readState(f).status, "ok");
+  assert.match(readState(f).repaired, /doctor/);
+  assert.equal(reconcileState(f).pending, null);
+});
+
+test("--auto reports drift that setup cannot repair on every run", (context) => {
+  const f = fixture(context);
+  rmSync(join(f.home, "AGENTS.md"));
+  writeFileSync(join(f.home, "fail-setup"), "");
+  for (let run = 0; run < 2; run += 1) {
+    assert.match(runAuto(f).stdout, /^agent sync: reconciliation failed: .*setup broke/);
+    assert.equal("repaired" in readState(f), false);
+  }
+});
+
+test("--auto says when this machine's rules are not the pushed ones", (context) => {
+  const f = fixture(context);
+  commitFile(f.agent.local, "AGENTS.MD", "rules\n");
+  git(f.agent.local, ["push", "origin", "main"]);
+  mkdirSync(join(f.manager.local, "instructions"));
+  assert.equal(runAuto(f).stdout, "");
+
+  writeFileSync(join(f.agent.local, "AGENTS.MD"), "edited here\n");
+  writeFileSync(join(f.manager.local, "instructions", "extra.md"), "new here\n");
+  const printed = lines(runAuto(f).stdout);
+  assert.equal(printed.length, 2);
+  assert.match(printed[0], /agent has uncommitted rule changes \(AGENTS\.MD\)/);
+  assert.match(printed[1], /manager has uncommitted rule changes \(instructions\/extra\.md\)/);
+  assert.ok(printed.every((line) => line.endsWith(SUFFIX)));
+});
+
+test("--auto passes on what only a person can fix, without another setup", (context) => {
+  const f = fixture(context);
+  commitFile(f.agent.local, "scripts/rules-once.mjs", `if (process.argv[2] !== "--report") throw new Error("unexpected");
+console.log("the shared rules load twice: /p/AGENTS.md imports them");
+console.log("claude 9.9.9 loads the shared rules 2 times in /p, expected once");
+`);
+  git(f.agent.local, ["push", "origin", "main"]);
+  for (let run = 0; run < 2; run += 1) {
+    const printed = lines(runAuto(f).stdout);
+    assert.equal(printed.length, 2);
+    assert.match(printed[0], /^agent sync: the shared rules load twice: \/p\/AGENTS\.md imports them/);
+    assert.match(printed[1], /^agent sync: claude 9\.9\.9 loads the shared rules 2 times/);
+  }
+  assert.deepEqual(calls(f), ["doctor", "doctor"]);
+  assert.equal(reconcileState(f).pending, null);
 });

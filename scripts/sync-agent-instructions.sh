@@ -295,20 +295,34 @@ done
 
 # A CLI that this run did not select, for example Claude inside another app with
 # no command on PATH, must not lose the rules together with the old file. Its
-# folder is enough to give it a link. Profile folders only keep links they have.
-for destination in "$HOME/.codex/AGENTS.md" "$HOME/.claude/CLAUDE.md" "$HOME/.config/opencode/AGENTS.md" \
-  "$gemini_destination" "$HOME"/.claude-*/CLAUDE.md "$HOME"/.codex-*/AGENTS.md; do
+# folder is enough to give it a link. A profile folder needs one once it has
+# settings or a login. Every link must end at the shared file, whatever it pointed to before.
+link_targets=("$HOME/.codex/AGENTS.md" "$HOME/.claude/CLAUDE.md" "$HOME/.config/opencode/AGENTS.md" "$gemini_destination")
+for folder in "$HOME"/.claude-*/; do
+  folder="${folder%/}"
+  [[ -L "$folder/CLAUDE.md" || -e "$folder/settings.json" || -e "$folder/.claude.json" ]] && link_targets+=("$folder/CLAUDE.md")
+done
+for folder in "$HOME"/.codex-*/; do
+  folder="${folder%/}"
+  [[ -L "$folder/AGENTS.md" || -e "$folder/config.toml" || -e "$folder/auth.json" ]] && link_targets+=("$folder/AGENTS.md")
+done
+for destination in "${link_targets[@]}"; do
   if [[ -L "$destination" ]]; then
     target="$(readlink "$destination")"
     [[ "$target" == /* ]] || target="$(dirname "$destination")/$target"
-    [[ "$(dirname "$target")" -ef "$HOME" && "$(basename "$target")" == "AGENTS.md" ]] || continue
-  elif [[ -e "$destination" || ! -d "$(dirname "$destination")" ]]; then
+    through_legacy=0
+    [[ "$(dirname "$target")" -ef "$HOME" && "$(basename "$target")" == "AGENTS.md" ]] && through_legacy=1
+    [[ "$through_legacy" -eq 0 && "$destination" -ef "$shared_destination" ]] && continue
+  elif [[ -e "$destination" ]]; then
+    is_generated "$destination" || continue
+  elif [[ ! -d "$(dirname "$destination")" ]]; then
     continue
   fi
   if [[ "$mode" == "check" ]]; then
     echo "mismatch: $destination -> $shared_destination" >&2
     failures=$((failures + 1))
   else
+    [[ -L "$destination" ]] && echo "linked again: $destination (was $(readlink "$destination"))"
     link_to "$shared_destination" "$destination"
   fi
 done

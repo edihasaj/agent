@@ -36,9 +36,12 @@ SessionStart (Claude Code) ──> session-start-sync
                                  └─ detach: agent-sync --auto
                                       1. throttle (30 min) and lock
                                       2. per repo: fetch, guards, path check, ff-only
-                                      3. if a HEAD moved or a retry is pending:
+                                      3. if a HEAD moved, a retry is pending, or
+                                         doctor finds drift:
                                          setup (20 min cap), then doctor (5 min cap)
-                                      4. write reconcile.json (only after success),
+                                      4. after a CLI update: ask it how often it
+                                         loads the shared rules
+                                      5. write reconcile.json (only after success),
                                          last-run.json, and the problem lines
 ```
 
@@ -71,8 +74,9 @@ SessionStart (Claude Code) ──> session-start-sync
     with credentials removed, until a fetch succeeds.
   - **Reconciliation record**: `~/.local/state/agent-sync/reconcile.json` holds,
     per checkout, the HEAD that setup last reconciled successfully. Setup and
-    doctor run when a checkout's HEAD differs from that record, or when a
-    failure is pending. The record is updated only after both succeed. A checkout
+    doctor run when a checkout's HEAD differs from that record, when a failure is
+    pending, or when doctor finds that this machine drifted without a pull. A
+    repaired drift is named under `repaired` in `last-run.json`. The record is updated only after both succeed. A checkout
     with no record yet is treated as reconciled, because the installer ran setup
     on it. A failed or interrupted setup stays pending and is retried on every
     run until it succeeds, and its problem line is printed each time.
@@ -89,6 +93,8 @@ SessionStart (Claude Code) ──> session-start-sync
     `GIT_SSH_COMMAND="ssh -o BatchMode=yes"` unless the caller set
     `GIT_SSH_COMMAND`. Git never prompts on a terminal, and status calls never
     take `index.lock` from another agent's `git add`.
+  - **Uncommitted rules**: local changes to `AGENTS.MD` or `manager/instructions/`
+    are reported, because this machine's rules then differ from the others.
   - **Problem lines**: every line ends with
     ` (informational: do not stash, reset or discard anything to clear this)`.
     Transient states (another agent mid-rebase, an unpushed commit) are reported,
@@ -185,22 +191,42 @@ its command or its folder exists:
 
 Windows has no private overlays, so there the links go straight to `AGENTS.MD`.
 
-There is no `~/AGENTS.md`. Claude also loads `AGENTS.md` from every parent folder
-of a project, so a file there reached each session twice. The sync removes the one
-that earlier versions wrote, and `--check` reports it; a file you wrote yourself
-stays. For the same reason, do not link or copy these rules into a project. The
-settings sync excludes this repository's own `AGENTS.md` for Claude
-(`claudeMdExcludes`), because its sessions already have the text. Codex has no such
-switch and loads it twice in this repository only. To see what a session loads:
+### The rules load once, and the same everywhere
+
+Claude also loads `AGENTS.md` from every parent folder of a project, so an earlier
+`~/AGENTS.md` reached each session twice. Do not link or copy these rules anywhere
+else. Every automatic run checks this and puts it right:
+
+| What could go wrong | What happens |
+| --- | --- |
+| A CLI or profile link is missing, broken or points elsewhere | `sync-agent-instructions.sh` links it again and names the old target |
+| A link to the rules, or an exact copy, in the home folder, a project, a `.claude/rules` folder or an override file | `rules-once.mjs` removes it, but only when Git clearly does not track it |
+| An edited or tracked copy, an `@` import, or a regular file in place of a profile link | reported at every session start until a person fixes it; does not run setup again |
+| Claude or Codex starts to read one more place after an update | `rules-once.mjs --report` counts what a session loads, once per CLI version, without a model call |
+| Rule changes that are not pushed, or a checkout that cannot update | reported at every session start |
+
+Projects are searched three folders deep below `~/Projects`, without hidden, linked
+and build folders. Claude skips this repository's own `AGENTS.md` (`claudeMdExcludes`). Codex has no such switch and
+loads the rules twice in this repository only. OpenCode and Antigravity cannot be
+measured without a model call; their links are checked.
+
+Compare machines by checksum, not by tokens. Where Claude is signed out, for
+example over SSH with a locked keychain, `/context` only estimates and shows a
+slightly lower number for the same file. The checksum is the same on every machine
+that has the private rules. `doctor` warns when a rule file applies to one machine
+only; machines set up with `--public-only`, and Windows, have the public rules alone.
 
 ```sh
-claude -p "/context"          # section "Memory files"
-codex debug prompt-input | grep -o 'Edi owns this. Start' | wc -l
+~/Projects/agent/bin/agent doctor | grep rules    # checksum, size, warnings
+node ~/Projects/agent/scripts/rules-once.mjs --check
+node ~/Projects/agent/scripts/rules-once.mjs --report
 ```
 
-Rules that
-depend on private tooling do not belong in that public file. Put them in
-`manager/instructions/<name>.md` instead, and gate each file with a first line:
+### Rules for private tooling
+
+Rules that depend on private tooling do not belong in that public file. Put them in
+`manager/instructions/<name>.md` instead. A first line can limit a file to machines
+that have a command; those machines then have different rules, so avoid it:
 
 ```markdown
 <!-- requires: mission-work -->

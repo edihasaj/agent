@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { acquireLock, releaseLock } from "./agent-sync-lock.mjs";
-import { autoGitEnvironment, readHead, sanitizeCredentials } from "./agent-sync-git.mjs";
+import { autoGitEnvironment, formatPaths, readHead, sanitizeCredentials, uncommittedPaths } from "./agent-sync-git.mjs";
 import { syncRepository } from "./agent-sync-repo.mjs";
 import {
   autoIntervalMs,
@@ -38,6 +38,10 @@ function runReconcile({ setupState, agentRoot, run, setupArgs, environment, time
   } catch (error) {
     throw stepError(error, "setup", timeouts.setupMs);
   }
+  runDoctor({ agentRoot, run, environment, timeouts });
+}
+
+function runDoctor({ agentRoot, run, environment, timeouts }) {
   try {
     run(process.execPath, [resolve(agentRoot, "scripts", "agent-cli.mjs"), "doctor", "--quiet"], {
       env: environment,
@@ -48,8 +52,42 @@ function runReconcile({ setupState, agentRoot, run, setupArgs, environment, time
   }
 }
 
-// Setup and doctor run when a checkout moved, or when an earlier run failed
-// and has not been retried successfully yet.
+// Something else than a pull can change this machine: another tool, a person, an
+// update. Returns what no longer matches, so that setup can put it back.
+function findDrift(options) {
+  try {
+    runDoctor(options);
+    return null;
+  } catch (error) {
+    return sanitizeCredentials(error.message);
+  }
+}
+
+// The rules are the same on every machine only if each one uses what is pushed.
+function unpublishedRules(roots, environment) {
+  return roots.filter((root) => existsSync(join(root, ".git"))).flatMap((root) => {
+    const paths = uncommittedPaths(root, ["AGENTS.MD", "instructions"], environment);
+    return paths.length === 0 ? [] : [problemLine(
+      `${root} has uncommitted rule changes (${formatPaths(paths)}); other machines do not have them until they are pushed`,
+    )];
+  });
+}
+
+// What only a person can fix, and what the CLIs load after an update: a new
+// version may read one more place.
+function reportRules({ agentRoot, run, environment, timeouts }) {
+  const script = resolve(agentRoot, "scripts", "rules-once.mjs");
+  if (!existsSync(script)) return [];
+  try {
+    const report = run(process.execPath, [script, "--report"], { env: environment, timeout: timeouts.doctorMs });
+    return report.split("\n").filter(Boolean).map((line) => problemLine(sanitizeCredentials(line)));
+  } catch (error) {
+    return [problemLine(sanitizeCredentials(stepError(error, "rules check", timeouts.doctorMs).message))];
+  }
+}
+
+// Setup and doctor run when a checkout moved, when an earlier run failed and has
+// not been retried successfully yet, or when doctor finds that something drifted.
 function reconcileNeeded(reconcile, heads, anyUpdated) {
   if (reconcile.pending || anyUpdated) return true;
   return heads.some(({ root, head }) => head && reconcile.repos[root] && reconcile.repos[root].commit !== head);
@@ -121,23 +159,24 @@ function performSync(context, reconcilePath, syncEnvironment) {
     head: existsSync(join(root, ".git")) ? readHead(root, syncEnvironment) : null,
   }));
   const reconciledAt = new Date().toISOString();
-  if (reconcileNeeded(reconcile, heads, anyUpdated)) {
+  const step = {
+    agentRoot,
+    run,
+    environment: syncEnvironment,
+    timeouts: {
+      setupMs: timeoutMs(environment, "AGENT_SYNC_SETUP_TIMEOUT_SECONDS", SETUP_TIMEOUT_SECONDS),
+      doctorMs: timeoutMs(environment, "AGENT_SYNC_DOCTOR_TIMEOUT_SECONDS", DOCTOR_TIMEOUT_SECONDS),
+    },
+  };
+  const moved = reconcileNeeded(reconcile, heads, anyUpdated);
+  const drift = moved ? null : findDrift(step);
+  if (moved || drift) {
     const startedAt = new Date().toISOString();
     // Recorded before setup runs, so a run killed mid-setup is retried next time.
     reconcile.pending = { startedAt, error: null };
     writeReconcileState(reconcilePath, reconcile);
     try {
-      runReconcile({
-        setupState,
-        agentRoot,
-        run,
-        setupArgs,
-        environment: syncEnvironment,
-        timeouts: {
-          setupMs: timeoutMs(environment, "AGENT_SYNC_SETUP_TIMEOUT_SECONDS", SETUP_TIMEOUT_SECONDS),
-          doctorMs: timeoutMs(environment, "AGENT_SYNC_DOCTOR_TIMEOUT_SECONDS", DOCTOR_TIMEOUT_SECONDS),
-        },
-      });
+      runReconcile({ setupState, setupArgs, ...step });
       reconcile.pending = null;
       recordHeads(reconcile, heads, reconciledAt, { onlyMissing: false });
     } catch (error) {
@@ -149,7 +188,9 @@ function performSync(context, reconcilePath, syncEnvironment) {
     recordHeads(reconcile, heads, reconciledAt, { onlyMissing: true });
   }
   writeReconcileState(reconcilePath, reconcile);
-  return { repoResults, problems, anyUpdated };
+  if (!reconcile.pending) problems.push(...reportRules(step));
+  problems.push(...unpublishedRules(roots, syncEnvironment));
+  return { repoResults, problems, anyUpdated, repaired: reconcile.pending ? null : drift };
 }
 
 export function runAutoSync(context) {
@@ -188,7 +229,7 @@ export function runAutoSync(context) {
         anyUpdated: false,
       };
     }
-    const { repoResults, problems, anyUpdated } = outcome;
+    const { repoResults, problems, anyUpdated, repaired } = outcome;
     const finishedAt = new Date().toISOString();
     const offline = repoResults.some((item) => item.status === "offline");
     const status = problems.length > 0 ? "blocked" : offline && !anyUpdated ? "offline" : "ok";
@@ -200,6 +241,7 @@ export function runAutoSync(context) {
       startedAt,
       finishedAt,
       ...(problems.length > 0 ? { error: problems.join("; "), problems } : { problems: [] }),
+      ...(repaired ? { repaired } : {}),
       repos: repoResults.map(({ root, branch, commit, dirty, ahead, behind, status: repoStatus, reason }) => ({
         root,
         ...(branch !== undefined ? { branch } : {}),

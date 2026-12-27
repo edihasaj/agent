@@ -163,6 +163,11 @@ function statusEntries(root, paths, environment) {
   return entries;
 }
 
+// Local changes and new files among the given paths; ignored files do not count.
+export function uncommittedPaths(root, paths, environment) {
+  return statusEntries(root, paths, environment).filter((entry) => entry.code !== "!!").map((entry) => entry.path);
+}
+
 function entryOnDisk(path) {
   try {
     return lstatSync(path);

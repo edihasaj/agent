@@ -232,6 +232,40 @@ for (const overlays of [true, false]) test(`a CLI without a command keeps the ru
   assert.equal(f.runDetect("--check").status, 0);
 });
 
+test("every profile folder ends up with a link to the shared file", (context) => {
+  const f = fixture(context, { overlay: gated, tool: "mission-work" });
+  assert.equal(f.run().status, 0);
+  const missing = join(f.home, ".claude-primary", "CLAUDE.md");
+  const stale = join(f.home, ".codex-primary", "AGENTS.md");
+  const broken = join(f.home, ".codex-tertiary", "AGENTS.md");
+  const copied = join(f.home, ".claude-tertiary", "CLAUDE.md");
+  const own = join(f.home, ".claude-own", "CLAUDE.md");
+  const fresh = join(f.home, ".codex-fresh", "AGENTS.md");
+  const unused = join(f.home, ".claude-unused");
+  for (const folder of [missing, stale, broken, copied, own, fresh].map(dirname).concat(unused)) mkdirSync(folder, { recursive: true });
+  writeFileSync(join(dirname(missing), "settings.json"), "{}\n");
+  writeFileSync(join(dirname(fresh), "auth.json"), "{}\n");
+  writeFileSync(join(f.home, "older-rules.md"), "# older rules\n");
+  symlinkSync(join(f.home, "older-rules.md"), stale);
+  symlinkSync(join(f.home, "gone.md"), broken);
+  writeFileSync(copied, `${marker}\n# canonical\n`);
+  writeFileSync(join(dirname(copied), "settings.json"), "{}\n");
+  writeFileSync(own, "somebody's own file\n");
+  writeFileSync(join(dirname(own), "settings.json"), "{}\n");
+
+  const check = f.run("--check");
+  assert.equal(check.status, 1);
+  assert.equal(check.stderr.match(/^mismatch: /gm).length, 5, check.stderr);
+  const sync = f.run();
+  assert.equal(sync.status, 0, sync.stderr);
+  assert.ok(sync.stdout.includes(`linked again: ${stale} (was ${join(f.home, "older-rules.md")})`), "a replaced link is named");
+  for (const target of [missing, stale, broken, copied, fresh]) assert.equal(readlinkSync(target), f.shared);
+  assert.equal(readFileSync(own, "utf8"), "somebody's own file\n");
+  assert.equal(existsSync(join(unused, "CLAUDE.md")), false);
+  assert.equal(readFileSync(join(f.home, "older-rules.md"), "utf8"), "# older rules\n");
+  assert.equal(f.run("--check").status, 0);
+});
+
 test("a relative ~/AGENTS.md link to our rules is a leftover too", (context) => {
   const f = fixture(context);
   assert.equal(f.run().status, 0);

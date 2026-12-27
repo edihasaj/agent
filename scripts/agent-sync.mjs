@@ -48,7 +48,9 @@ function run(command, args, options = {}) {
     throw error;
   }
   if (result.status !== 0) {
-    const detail = (result.stderr || result.stdout || `exit ${result.status}`).trim().split("\n").at(-1);
+    const lines = (result.stderr || result.stdout || `exit ${result.status}`).trim().split("\n");
+    // Doctor names the cause in its FAIL line and ends with the repair command.
+    const detail = lines.find((line) => line.startsWith("FAIL ")) || lines.at(-1);
     throw new Error(`${command} ${args.join(" ")}: ${detail}`);
   }
   return result.stdout.trim();

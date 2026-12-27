@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -118,6 +119,33 @@ export function repairCommand(profile, platform) {
   return `${resolve(repoRoot, "scripts", setup)} ${flags.join(" ")}`.trim();
 }
 
+// The same checksum on two machines means the same rules, byte for byte. Token
+// counts do not: Claude only estimates them where it is signed out.
+export function rulesCheck(userHome, managerRoot) {
+  let rules;
+  try {
+    rules = readFileSync(join(userHome, ".config", "agent", "AGENTS.md"));
+  } catch {
+    return null; // shared-setup reports a missing file
+  }
+  const machineOnly = [...rules.toString("utf8").matchAll(/^<!-- overlay: (.+\.md) -->$/gm)]
+    .map((match) => match[1])
+    .filter((name) => {
+      try {
+        return /^<!-- *requires:/.test(readFileSync(join(managerRoot, "instructions", name), "utf8"));
+      } catch {
+        return false;
+      }
+    });
+  const checksum = createHash("sha256").update(rules).digest("hex").slice(0, 16);
+  return {
+    name: "shared-rules",
+    status: machineOnly.length === 0 ? "pass" : "warn",
+    detail: `sha256 ${checksum}, ${rules.length} bytes` +
+      (machineOnly.length === 0 ? "" : `; differs from other machines because of ${machineOnly.join(", ")}`),
+  };
+}
+
 export function runDoctor(environment = process.env) {
   const userHome = resolve(environment.AGENT_SETUP_HOME || homedir());
   const doctorEnvironment = {
@@ -148,6 +176,12 @@ export function runDoctor(environment = process.env) {
     status: setup.status === 0 ? "pass" : "fail",
     detail: setup.status === 0 ? "instructions, skills, MCPs, CLI settings, state, and hooks match" : setupDetail || `setup check exited ${setup.status}`,
   });
+
+  for (const line of (setup.stderr || "").split("\n")) {
+    if (/^warning: .*shared rules/.test(line)) checks.push({ name: "rules-once", status: "warn", detail: line.slice("warning: ".length) });
+  }
+  const rules = rulesCheck(userHome, managerRoot);
+  if (rules) checks.push(rules);
 
   const launcher = resolve(repoRoot, "bin", "agent-mcp");
   checks.push({

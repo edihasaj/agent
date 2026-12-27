@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-27
+
+- The shared rules load once in every session, and stay that way. All CLIs and
+  profiles link to one file, `~/.config/agent/AGENTS.md`. Every automatic sync now
+  checks the whole setup instead of waiting for a pull, and repairs what drifted. A
+  new script, `scripts/rules-once.mjs`, removes links to and exact copies of the
+  rules elsewhere, and reports edited copies and `@` imports. After a CLI update it
+  measures how often Claude and Codex really load the rules. `agent doctor` prints
+  their checksum, so machines can be compared.
+
 ## 2026-12-26
 
 - New `agent-search --check` verifies that a machine can use private search: the

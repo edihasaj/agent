@@ -308,6 +308,15 @@ if [[ "$mode" == "sync" ]]; then
   fi
 fi
 
+# A second copy of the rules, whoever made it.
+if command -v node >/dev/null 2>&1; then
+  if [[ "$mode" == "check" ]]; then
+    node "$repo_root/scripts/rules-once.mjs" --check
+  else
+    node "$repo_root/scripts/rules-once.mjs"
+  fi
+fi
+
 if [[ "$mode" == "check" && "$search_status" -ne 0 ]]; then
   echo "Agent setup check failed: private web search." >&2
   exit 1

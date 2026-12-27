@@ -58,6 +58,7 @@ appendFileSync(join(process.env.AGENT_SETUP_HOME, "calls.txt"), "doctor\\n");
     git(local, ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
     repos[name] = { local, origin };
   }
+  writeFileSync(join(home, "AGENTS.md"), "in place\n"); // what the doctor stub looks for
   const setupState = join(home, "setup.json");
   writeFileSync(setupState, JSON.stringify({ platform: "linux", publicOnly: false, cliMode: "detected" }));
   const environment = {
@@ -117,6 +118,12 @@ export function runAuto(f, extraEnv = {}) {
     env: { ...f.environment, ...extraEnv },
     encoding: "utf8",
   });
+}
+
+// Every run ends with a doctor check, so "nothing was set up" is not "no calls".
+export function calls(f) {
+  const path = join(f.home, "calls.txt");
+  return existsSync(path) ? readFileSync(path, "utf8").trim().split("\n") : [];
 }
 
 export function readState(f) {

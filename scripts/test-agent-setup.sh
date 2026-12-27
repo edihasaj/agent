@@ -6,6 +6,7 @@ cd "$repo_root"
 
 node --check scripts/agent-cli.mjs
 node --check scripts/agent-sync.mjs
+node --check scripts/rules-once.mjs
 node --check scripts/lib/agent-sync-auto.mjs
 node --check scripts/lib/agent-sync-git.mjs
 node --check scripts/lib/agent-sync-lock.mjs
