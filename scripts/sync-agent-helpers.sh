@@ -15,8 +15,15 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 target_dir="$HOME/.local/bin"
 status=0
 
-for helper in committer docs-list agent-search gate-slot worktree-sweep; do
+recall_app="${AGENT_RECALL_APP:-/Applications/Recall.app}/Contents/Resources/Runtime/bin/recall"
+
+for helper in committer docs-list agent-search gate-slot worktree-sweep recall; do
   source_path="$repo_root/bin/$helper"
+  if [[ "$helper" == "recall" ]]; then
+    # The command ships inside the Mac app. Without the app there is nothing to link.
+    [[ -x "$recall_app" ]] || continue
+    source_path="$recall_app"
+  fi
   target_path="$target_dir/$helper"
 
   if [[ -L "$target_path" && "$(readlink "$target_path")" == "$source_path" ]]; then

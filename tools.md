@@ -7,11 +7,10 @@ with `--help` for its current surface.
 | --- | --- | --- |
 | Web search | `agent-search` | Private SearXNG by default; paid providers require explicit selection |
 | Browser automation | `abx` | First choice for navigation, inspection, scraping, and local web tests |
-| Screenshots | `shotport` | Captures apps, desktop, browser output, and accessibility text |
+| Screenshots | `shotport` | Captures apps, desktop, browser output, and accessibility text; the only way to take a picture |
 | macOS interaction | `guiport` | Finds, clicks, and types in visible applications |
 | End-to-end testing | `probeport` | Routes browser, VM, desktop, and native evidence collection |
 | VM or container checks | `vmlab` | Cross-platform smoke and compatibility runs |
-| Xcode project edits | `xcp` | Targets, groups, build settings, assets, and project structure |
 | Simulator control | `axe` | Describes UI, taps, types, and sends hardware actions |
 | GitHub | `gh` | Issues, pull requests, releases, and CI |
 | Safe deletion | `trash` | Recoverable removal instead of direct deletion |
@@ -19,7 +18,7 @@ with `--help` for its current surface.
 | Documentation inventory | `docs-list` | Lists repository docs and their `read_when` hints |
 | Xcode project generation | `xcodegen` | Generates projects from YAML specifications |
 | Native debugging | `lldb` | Attaches to a running app to inspect its state |
-| Notes | `obsidian` | Operates the `main` vault |
+| Notes | files | The `main` vault is a folder of Markdown files |
 | Durable memory | `recall` | Cross-agent memory MCP + hooks (`recall --help` for install/repair) |
 | Persistent terminals | `tmux` | Holds interactive sessions |
 | Editor | `code <path>` | Opens a file or directory |
@@ -200,6 +199,29 @@ sips -g pixelWidth -g pixelHeight <file>
 `ios` or `android` target for mobile capture. Available flags include
 `--text-only`, `--budget <tok>`, `--webp`, and `--json`.
 
+On macOS shotport takes every picture through guiport, which holds the only
+Screen Recording permission. Raw `screencapture` counts as the terminal or, over
+SSH, as `sshd-session`. macOS then asks whether that program may "bypass the
+system private window picker", and no other app can come forward until somebody
+answers. Do not click **Allow**: it gives every SSH session the screen.
+
+When a capture fails, run `guiport doctor` on the same Mac:
+
+| Error | Meaning | Do |
+| --- | --- | --- |
+| `screen_locked` | The Mac is locked and automatic unlocking is off or paused | Check `guiport unlock status`. After somebody touched the Mac, wait two minutes and retry; otherwise ask Edi to unlock it |
+| `agent_outdated` | guiport was upgraded, its background agent was not restarted | `guiport agent restart`, then retry |
+| "no agent is running in the GUI session" | Over SSH the picture would count as `sshd-session` | `guiport agent install`, then retry |
+| `capture_refused`, `capture_timeout` | macOS dropped the connection | Retry once, then report the exact error |
+| `agent_busy` | 24 captures already run | Stop a stream, then retry |
+| `no_window` | The app has no open window | Open one, or use `shotport desktop` |
+
+`~/Projects/manager/scripts/macos/check-guiport-captures.sh <host>` checks a Mac
+end to end over SSH; upgrades are in `~/Projects/manager/docs/guiport-shotport.md`.
+
+Where `guiport unlock setup` was run, screen commands unlock and cover a locked
+Mac by themselves and lock it again after five idle minutes.
+
 ## Desktop interaction
 
 `guiport --help` describes its find/click/type commands. It auto-pastes into
@@ -282,7 +304,6 @@ token still get it from Wrangler.
 
 ## Apple development
 
-`xcp --help` covers Xcode targets, groups, files, build settings, and assets.
 `xcodegen --help` covers generating projects from YAML specifications.
 
 Use `lldb` in a tmux session to attach to a running native app and inspect state.
@@ -298,7 +319,9 @@ axe tap --udid <udid> -x <x> -y <y>
 
 ## Obsidian
 
-Pass `vault="main"` to `obsidian` commands to select the main vault.
+Work on the Markdown files in `~/Documents/main` directly. The app's `obsidian`
+command only answers while Obsidian is open on that Mac with its command line
+interface turned on, which our Macs do not have.
 
 ## Recall
 

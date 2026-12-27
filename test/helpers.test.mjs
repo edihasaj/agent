@@ -11,7 +11,8 @@ const docsList = resolve("bin/docs-list");
 const agentSearch = resolve("bin/agent-search");
 
 function run(home, ...args) {
-  return spawnSync("bash", [script, ...args], { encoding: "utf8", env: { ...process.env, HOME: home } });
+  const env = { ...process.env, HOME: home, AGENT_RECALL_APP: join(home, "Recall.app") };
+  return spawnSync("bash", [script, ...args], { encoding: "utf8", env });
 }
 
 test("helper sync installs committer into the user executable directory", (context) => {
@@ -31,6 +32,23 @@ test("helper sync installs committer into the user executable directory", (conte
   const help = spawnSync(search, ['--help'], { encoding: 'utf8', cwd: home });
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /Usage: agent-search/);
+  assert.equal(run(home, "--check").status, 0);
+});
+
+test("helper sync links the recall command only where the Recall app is installed", (context) => {
+  const home = mkdtempSync(join(tmpdir(), "agent-helpers-recall-"));
+  context.after(() => rmSync(home, { recursive: true, force: true }));
+  const link = join(home, ".local", "bin", "recall");
+  assert.equal(run(home).status, 0);
+  assert.equal(existsSync(link), false);
+  assert.equal(run(home, "--check").status, 0);
+
+  const folder = join(home, "Recall.app", "Contents", "Resources", "Runtime", "bin");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "recall"), "#!/bin/sh\n", { mode: 0o755 });
+  assert.equal(run(home, "--check").status, 1);
+  assert.equal(run(home).status, 0);
+  assert.equal(readlinkSync(link), join(folder, "recall"));
   assert.equal(run(home, "--check").status, 0);
 });
 
