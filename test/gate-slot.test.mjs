@@ -26,6 +26,20 @@ function start(env, args) {
 
 const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 
+// A busy machine can need seconds to start a command, so wait for what it does.
+async function waitFor(what, ready) {
+  for (const end = Date.now() + 20_000; Date.now() < end; await sleep(50)) if (ready()) return;
+  assert.fail(`no ${what} after 20 seconds`);
+}
+const content = (path) => {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
+};
+const slotIsBusy = (env) => /^1 of /.test(spawnSync(gateSlot, ["--status"], { env, encoding: "utf8" }).stdout);
+
 // One span per run: "<name> <start ms> <end ms>".
 const span = (log, name, seconds) => [
   "--slots", "1", "--label", name, "--",
@@ -36,7 +50,7 @@ test("runs at most the slot count at once and the second waits for the first", a
   const { root, env } = setup(context);
   const log = join(root, "spans");
   const first = start(env, span(log, "first", 1.5));
-  await sleep(400);
+  await waitFor("busy slot", () => slotIsBusy(env));
   const second = start(env, span(log, "second", 0.2));
   const [a, b] = await Promise.all([first.done, second.done]);
   assert.equal(a.code, 0, a.stderr);
@@ -54,7 +68,7 @@ test("a killed holder frees its slot", async (context) => {
   const { root, env } = setup(context);
   const pidFile = join(root, "child.pid");
   const holder = start(env, ["--slots", "1", "--", "/bin/sh", "-c", `echo $$ > ${pidFile}; exec sleep 30`]);
-  await sleep(500);
+  await waitFor("running command", () => content(pidFile).endsWith("\n"));
   holder.child.kill("SIGKILL");
   await holder.done;
   // The command outlives a SIGKILLed wrapper; only the slot is released.
@@ -82,7 +96,7 @@ test("keeps the command's exit status and reports busy slots", async (context) =
   mkdirSync(join(root, ".config", "gate-slots"), { recursive: true });
   writeFileSync(join(root, ".config", "gate-slots", "slots"), "3\n");
   const holder = start(env, ["--label", "wieldr gate", "--", "/bin/sleep", "30"]);
-  await sleep(500);
+  await waitFor("busy slot", () => slotIsBusy(env));
   const status = spawnSync(gateSlot, ["--status"], { env, encoding: "utf8" });
   holder.child.kill("SIGTERM");
   const ended = await holder.done;
