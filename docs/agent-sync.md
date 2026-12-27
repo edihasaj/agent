@@ -102,6 +102,13 @@ SessionStart (Claude Code) ──> session-start-sync
     `AGENT_SYNC_AUTO_INTERVAL_SECONDS`, `AGENT_SYNC_SETUP_TIMEOUT_SECONDS`,
     `AGENT_SYNC_DOCTOR_TIMEOUT_SECONDS`, `AGENT_SYNC_RECONCILE_STATE`,
     `AGENT_SYNC_STAMP`, `AGENT_SYNC_LOCK`, `AGENT_SYNC_STATE`.
+- **GitHub account**: every `agent-sync` mode drops `GH_TOKEN` and
+  `GITHUB_TOKEN` before it runs Git, setup, or doctor, so it uses the login
+  stored by `gh`. A session for another account can export its own token, which
+  otherwise makes GitHub answer `repository not found` for `manager`. A machine
+  must therefore have a stored `gh` login; over SSH that login must be in
+  `~/.config/gh/hosts.yml`, because macOS does not let SSH sessions read the
+  login keychain.
 - `git pull` (or a rebase) in `~/Projects/agent` or `~/Projects/manager` runs
   the managed `post-merge`/`post-rewrite` hook, which reconciles the checked-out
   instructions, skills, MCP policy and runtime settings at once. Hooks

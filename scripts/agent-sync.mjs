@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { runAutoSync } from "./lib/agent-sync-auto.mjs";
+import { withoutInheritedGitHubToken } from "./lib/agent-sync-git.mjs";
 import { acquireLock, releaseLock } from "./lib/agent-sync-lock.mjs";
 import { writeJsonFile as writeState } from "./lib/agent-sync-state.mjs";
 
@@ -116,8 +117,9 @@ function validateRepos(repos, { reconcileOnly = false } = {}) {
   if (problems.length > 0) throw new Error(`automatic sync blocked; ${problems.join("; ")}`);
 }
 
-export function runAgentSync(argv = process.argv.slice(2), environment = process.env) {
+export function runAgentSync(argv = process.argv.slice(2), inheritedEnvironment = process.env) {
   const options = parseSyncArgs(argv);
+  const environment = withoutInheritedGitHubToken(inheritedEnvironment);
   const userHome = resolve(environment.AGENT_SETUP_HOME || homedir());
   const agentRoot = resolve(environment.AGENT_REPO_ROOT || defaultAgentRoot);
   const managerRoot = resolve(environment.MANAGER_REPO_ROOT || join(agentRoot, "..", "manager"));

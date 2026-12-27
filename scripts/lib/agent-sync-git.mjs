@@ -37,6 +37,14 @@ export function isNetworkError(detail) {
   return patterns.some((pattern) => pattern.test(detail));
 }
 
+// Both checkouts belong to the machine's own GitHub login. A token exported by a
+// session for another account would override it in gh's credential helper, and
+// GitHub reports the private checkout as "not found".
+export function withoutInheritedGitHubToken(environment) {
+  const { GH_TOKEN, GITHUB_TOKEN, ...rest } = environment;
+  return rest;
+}
+
 // Automatic sync runs unattended. Git must fail fast instead of asking for a
 // password on a terminal nobody is watching, and status calls must never take
 // index.lock away from another agent's `git add`.
