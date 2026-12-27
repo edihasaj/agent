@@ -11,30 +11,26 @@ Goal: publish to npm without pasting tokens/passwords into terminal logs.
 
 ## Prereqs
 
-- 1Password desktop app unlocked + CLI integration enabled.
+- `OP_SERVICE_ACCOUNT_TOKEN` set, and the npm token stored in a vault it can read.
 - `op` installed.
 - `tmux` installed.
 
 ## tmux session (required)
 
-Use a persistent tmux session so `op` auth survives across commands.
+Use the service-account session from the `1password` skill. It never opens an app prompt.
 
 ```bash
-SOCKET="/tmp/codex-op-${UID}-$$.sock"
-SESSION="op-auth-$(date +%Y%m%d-%H%M%S)"
-ACCOUNT="my.1password.com"
+test -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" || { echo "service-account token missing" >&2; exit 1; }
+SOCKET="/tmp/codex-op-npm-${UID}-$$.sock"
+SESSION="op-npm-$(date +%Y%m%d-%H%M%S)"
 
-env -u OP_SERVICE_ACCOUNT_TOKEN -u OP_CONNECT_HOST -u OP_CONNECT_TOKEN \
-  tmux -S "$SOCKET" new -d -s "$SESSION" -n shell
+tmux -S "$SOCKET" new -d -s "$SESSION" -n shell
 tmux -S "$SOCKET" send-keys -t "$SESSION" -- \
-  "unset OP_SERVICE_ACCOUNT_TOKEN OP_CONNECT_HOST OP_CONNECT_TOKEN; export OP_ACCOUNT='$ACCOUNT'" Enter
-tmux -S "$SOCKET" send-keys -t "$SESSION" -- "op signin --account '$ACCOUNT'" Enter
-tmux -S "$SOCKET" send-keys -t "$SESSION" -- "op whoami --account '$ACCOUNT'" Enter
+  'export OP_BIOMETRIC_UNLOCK_ENABLED=false; op whoami >/dev/null && echo ready' Enter
 ```
 
-Why both `env -u` and `unset`: a login shell may source `~/.profile` and restore the
-service-account token after tmux starts. Clearing it inside the pane guarantees that
-desktop integration handles subsequent reads.
+The npm website login and its one-time password stay in `Personal`, which the service
+account cannot read. If a publish needs that code, ask Edi for it with a private card.
 
 ## Preferred: granular automation token (+ optional OTP)
 

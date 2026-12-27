@@ -72,7 +72,7 @@ drift and break silently.
 - Build output is not worth Trash (`trash` frees no disk): `rm -rf` regenerable scratch you created (DerivedData, `node_modules`, `.build`, test results) on its exact path. For Xcode, reuse one `-derivedDataPath` per worktree (e.g. `<worktree>/.build/DerivedData`); fresh `/tmp` copies cost 3–4 GB each.
 - Env/API keys: check `~/.profile` first; save reusable machine-local exports there (`~/.zshenv` sources it for every zsh).
 - Never expand a secret to check it exists. `${VAR:-x}` and `${VAR:+set}${VAR:-x}` print the VALUE when set — that leaks the credential into the transcript, where it cannot be scrubbed and must be rotated. Test presence only: `[ -n "${VAR:-}" ] && echo set || echo unset`, or `${VAR:+set}` alone. Same for `env`, `printenv`, `set`, and sourcing keys with `-x`.
-- Secrets/tokens: prefer 1Password Environments via `1password-mcp` (values stay out of agent context; app unlocked). For `op` CLI fallback, follow the `1password` skill (one named `tmux` session, targeted item/field only, never call `op` directly, keep output redacted).
+- Secrets/tokens: use service-account `op` through the `1password` skill (one named `tmux` session, targeted item/field only, never call `op` directly, keep output redacted). Never open a 1Password app prompt: if an item is not visible, name it and ask Edi to move it to `applifyer`, or collect it with a private card. Use the desktop app or `1password-mcp` only when he asks.
 
 ## Build / Test
 - Prefer end-to-end verification; if blocked, say what's missing.

@@ -1,12 +1,32 @@
 ---
 name: 1password
-description: Use 1Password with agents. Prefer 1Password Environments via the 1password-mcp server for interactive secrets; use the CLI (op) when installing the CLI, choosing desktop or lock-independent service-account authentication, enabling desktop app integration, signing in, maintaining a persistent tmux session, or reading/injecting/running targeted secrets via op.
+description: Use 1Password with agents. Read, inject or run targeted secrets with service-account op, without opening an app prompt. Use when a task needs a login, token or key, when an item is missing or in the Personal vault, or when installing the CLI, choosing an authentication mode, or maintaining a persistent tmux session.
 metadata: {"emoji":"🔐","requires":{"bins":["op"]},"install":[{"id":"brew","kind":"brew","formula":"1password-cli","bins":["op"],"label":"Install 1Password CLI (brew)"}]}
 ---
 
 # 1Password
 
-## Environments MCP (interactive)
+## Never open an app prompt
+
+Edi's Macs run headless: `~/.profile` exports `OP_BIOMETRIC_UNLOCK_ENABLED=false`, so `op`
+uses the service account and never opens a prompt on screen. Do not undo that to reach an
+item. Check the token first: without one, `op` either errors or, on a Mac with no account
+configured, waits on a question in the terminal.
+
+1. Read the item with service-account `op`. It covers `applifyer` and the other shared vaults.
+2. If the item is not there, it is probably in `Personal`, which a service account can never
+   read. Name the item and ask Edi to move it to `applifyer` in the 1Password app, or collect
+   the value with a private card (T3 `request_secret`). Do not retry through the app.
+3. Use the desktop app or the Environments MCP only when Edi asks for it in the current task.
+
+Save new device, app and developer logins in `applifyer`. Main email, banking, Apple and Google
+accounts, recovery codes and items with two-factor codes stay in `Personal`.
+
+Do not run `op item move` on an item with a one-time password or passkey: `op` does not expose
+passkeys, and a user reported lost one-time passwords. Ask Edi to move those in the app. After
+any other move, compare the new item's fields with the original.
+
+## Environments MCP (interactive, only when Edi asks)
 
 Secret values never enter agent context. Needs the desktop app running and unlocked; for
 unattended jobs or plain vault items, use the CLI workflow below.
@@ -24,15 +44,6 @@ unattended jobs or plain vault items, use the CLI workflow below.
    owner in the app or piped by a command, never passed through the agent. Environments are
    deleted in the app (no MCP tool).
 
-## Fallback order
-
-1. Use service-account `op` for shared vaults and unattended jobs.
-2. Use desktop-app `op` in tmux for Personal vault items.
-3. Use the `1password-mcp` Environments flow: `authenticate` →
-   `list_environments` → `list_variables` → `create_local_env_file`, mounted
-   under a task-specific `/tmp` directory, consumed by a command, and never
-   printed.
-
 ## CLI (unattended or vault items)
 
 Follow the official CLI get-started steps. Don't guess install commands.
@@ -49,7 +60,8 @@ Follow the official CLI get-started steps. Don't guess install commands.
 3. Select one authentication mode without printing credentials:
    - If `OP_SERVICE_ACCOUNT_TOKEN` is already set and scoped to the required vault, use
      service-account mode. It works independently of the desktop app lock.
-   - Otherwise use desktop-app mode and confirm integration is enabled and the app unlocked.
+   - If the token is missing, stop and say so. Use desktop-app mode only when Edi asked for it;
+     then confirm integration is enabled and the app unlocked.
 4. REQUIRED: create a dedicated tmux session for every `op` command. Never call `op`
    directly, including diagnostics.
 5. In service-account mode, preserve `OP_SERVICE_ACCOUNT_TOKEN`, do not run `op signin`,
@@ -110,7 +122,9 @@ tmux -S "$SOCKET" send-keys -t "$SESSION" -- \
   "op item get '$ITEM_ID' --vault '$VAULT' --format json >/dev/null && echo 'Target item ready'" Enter
 ```
 
-### Desktop-app session
+### Desktop-app session (only when Edi asks)
+
+This opens a prompt on the Mac's screen that only Edi can approve.
 
 Use a fresh socket and session so inherited service credentials cannot select the wrong auth
 mode:
@@ -121,9 +135,10 @@ SESSION="op-auth-$(date +%Y%m%d-%H%M%S)"
 ACCOUNT="my.1password.com"
 
 env -u OP_SERVICE_ACCOUNT_TOKEN -u OP_CONNECT_HOST -u OP_CONNECT_TOKEN \
+  -u OP_BIOMETRIC_UNLOCK_ENABLED \
   tmux -S "$SOCKET" new -d -s "$SESSION" -n shell
 tmux -S "$SOCKET" send-keys -t "$SESSION" -- \
-  "unset OP_SERVICE_ACCOUNT_TOKEN OP_CONNECT_HOST OP_CONNECT_TOKEN; export OP_ACCOUNT='$ACCOUNT'" Enter
+  "unset OP_SERVICE_ACCOUNT_TOKEN OP_CONNECT_HOST OP_CONNECT_TOKEN OP_BIOMETRIC_UNLOCK_ENABLED; export OP_ACCOUNT='$ACCOUNT'" Enter
 tmux -S "$SOCKET" send-keys -t "$SESSION" -- "op signin --account '$ACCOUNT'" Enter
 tmux -S "$SOCKET" send-keys -t "$SESSION" -- "op whoami --account '$ACCOUNT'" Enter
 tmux -S "$SOCKET" capture-pane -p -J -t "$SESSION" -S -200
@@ -144,7 +159,8 @@ tmux -S "$SOCKET" kill-session -t "$SESSION"
   service-account workflow, keep `OP_SERVICE_ACCOUNT_TOKEN` and do not run `op signin`.
 - A successful `op signin` does not override an inherited `OP_SERVICE_ACCOUNT_TOKEN`.
 - If sign-in without app integration is needed, use `op account add`.
-- If a command returns "account is not signed in", re-run `op signin` inside tmux and authorize in the app.
+- "You are not currently signed in" means the service-account token is missing from the pane.
+  Fix the token; do not run `op signin` unless Edi asked for a desktop-app session.
 - Do not run `op` outside tmux; stop and ask if tmux is unavailable.
 - `op` taking minutes is not a reason for a 60-90 s watchdog: every killed call leaves an
   `op daemon` behind and spends another service-account request. A service-account call

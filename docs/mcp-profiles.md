@@ -148,8 +148,8 @@ Private/org-specific profiles (and their setup notes) live in the private overla
 `1password` is on-demand and reads **1Password Environments only**; it cannot
 read vault items. The 1Password app must be unlocked, and the responsible
 agent host (Harness Gateway) needs macOS Full Disk Access on every Mac that
-runs it. Use the `op` workflow for vault items; this MCP is the interactive
-fallback when `op` cannot reach the vault.
+runs it. Use the `op` workflow for vault items. Start this MCP only when Edi asks for
+it, because it opens an app prompt.
 
 ## Managed registrations
 

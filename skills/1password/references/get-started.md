@@ -1,5 +1,7 @@
 # 1Password CLI get-started (summary)
 
+On Edi's Macs, use the service account. App integration below is only for a session he asks for.
+
 - Works on macOS, Windows, and Linux.
   - macOS/Linux shells: bash, zsh, sh, fish.
   - Windows shell: PowerShell.
