@@ -229,8 +229,8 @@ Rules that depend on private tooling do not belong in that public file. Put them
 that have a command; those machines then have different rules, so avoid it:
 
 ```markdown
-<!-- requires: mission-work -->
-## Repository work claims
+<!-- requires: some-command -->
+## Rules for some-command
 - ...
 ```
 
