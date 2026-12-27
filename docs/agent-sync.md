@@ -171,9 +171,34 @@ checkout alone does not deliver instructions into a private job home.
 
 ## Private instruction overlays
 
-When no private overlay applies, the user-level instruction files (`~/AGENTS.md`,
-`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`,
-`~/.gemini/GEMINI.md`) are all symlinks to the public `AGENTS.MD`. Rules that
+Every CLI reads one shared file through its own link. A CLI counts as present when
+its command or its folder exists:
+
+```text
+~/.claude/CLAUDE.md  ~/.codex/AGENTS.md  ~/.config/opencode/AGENTS.md  ~/.gemini/GEMINI.md
+        └───────────────────┴──────────┬───────────────┴───────────────────────┘
+                                       ▼
+                          ~/.config/agent/AGENTS.md
+                 generated: AGENTS.MD + private overlays, or
+                 a link to AGENTS.MD where no overlay applies
+```
+
+Windows has no private overlays, so there the links go straight to `AGENTS.MD`.
+
+There is no `~/AGENTS.md`. Claude also loads `AGENTS.md` from every parent folder
+of a project, so a file there reached each session twice. The sync removes the one
+that earlier versions wrote, and `--check` reports it; a file you wrote yourself
+stays. For the same reason, do not link or copy these rules into a project. The
+settings sync excludes this repository's own `AGENTS.md` for Claude
+(`claudeMdExcludes`), because its sessions already have the text. Codex has no such
+switch and loads it twice in this repository only. To see what a session loads:
+
+```sh
+claude -p "/context"          # section "Memory files"
+codex debug prompt-input | grep -o 'Edi owns this. Start' | wc -l
+```
+
+Rules that
 depend on private tooling do not belong in that public file. Put them in
 `manager/instructions/<name>.md` instead, and gate each file with a first line:
 
@@ -184,18 +209,14 @@ depend on private tooling do not belong in that public file. Put them in
 ```
 
 `sync-agent-instructions.sh` appends an overlay only on machines where every
-listed command resolves with `command -v`. When at least one overlay applies, a
-**single** generated file (marker line, canonical text, then each overlay under
-an `<!-- overlay: name.md -->` comment) is written at `~/AGENTS.md`, and every
-other selected target becomes a symlink pointing directly at it — one rendered
-copy, not one per CLI. Old per-CLI generated copies from the previous behavior
-are migrated to symlinks on the next sync; `--check` reports them as drift. If
-`~/AGENTS.md` is a user-preserved non-generated regular file (e.g. a custom
-pointer), it is never overwritten and each target keeps its own generated copy
-instead. When no overlay applies (or with `--public-only`), every target
-reverts to a symlink to the canonical `AGENTS.MD`. `--check` fails on a stale
-render; the post-merge hook and on-demand reconciliation re-render after either
-repository updates. Preserved pointer files are left alone.
+listed command resolves with `command -v`. When at least one overlay applies, the
+shared file is generated (marker line, canonical text, then each overlay under an
+`<!-- overlay: name.md -->` comment); otherwise, or with `--public-only`, it is a
+link to the canonical `AGENTS.MD`. Generated copies and links from earlier
+versions are migrated on the next sync. A regular file in the shared place that
+this script did not write stops the sync. `--check` fails on a stale render; the
+post-merge hook and on-demand reconciliation re-render after either repository
+updates. Preserved pointer files are left alone.
 
 `gemini` (Antigravity) is detected as `gemini`, `agy` or `antigravity` on PATH,
 in both `sync-agent-instructions.sh` and `setup-agent.sh`. Because Antigravity
@@ -206,7 +227,7 @@ letting Antigravity silently truncate it. Keep `AGENTS.MD` plus the manager
 overlays comfortably under that cap.
 
 Verify on a machine: `grep -c '<!-- overlay:' ~/.claude/CLAUDE.md` (it follows
-the symlink into `~/AGENTS.md`).
+the symlink into `~/.config/agent/AGENTS.md`).
 
 ## Adding an MCP later
 

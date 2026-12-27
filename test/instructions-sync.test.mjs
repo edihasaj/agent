@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 
@@ -46,6 +46,7 @@ function fixture(context, { overlay, tool, env } = {}) {
     overlays,
     run,
     runDetect,
+    shared: join(home, ".config", "agent", "AGENTS.md"),
     homeFile: join(home, "AGENTS.md"),
     claude: join(home, ".claude", "CLAUDE.md"),
     codex: join(home, ".codex", "AGENTS.md"),
@@ -60,7 +61,9 @@ test("without overlays every target is a symlink and check passes", (context) =>
   const sync = f.run();
   assert.equal(sync.status, 0, sync.stderr);
   assert.match(sync.stdout, /linked=2 rendered=0 preserved=0 overlays=none/);
-  assert.ok(lstatSync(f.claude).isSymbolicLink());
+  for (const target of [f.claude, f.codex]) assert.equal(readlinkSync(target), f.shared);
+  assert.equal(readlinkSync(f.shared), f.canonical);
+  assert.equal(existsSync(f.homeFile), false);
   assert.equal(f.run("--check").status, 0);
 });
 
@@ -72,17 +75,18 @@ test("an overlay whose required command is missing leaves symlinks", (context) =
   assert.ok(lstatSync(f.codex).isSymbolicLink());
 });
 
-test("an applied overlay renders one file at ~/AGENTS.md and symlinks CLI targets to it", (context) => {
+test("an applied overlay renders one shared file and symlinks CLI targets to it", (context) => {
   const f = fixture(context, { overlay: gated, tool: "mission-work" });
   const sync = f.run("--cli", "gemini");
   assert.equal(sync.status, 0, sync.stderr);
   assert.match(sync.stdout, /linked=3 rendered=1 preserved=0 overlays=gated.md/);
-  assert.ok(!lstatSync(f.homeFile).isSymbolicLink());
+  assert.ok(!lstatSync(f.shared).isSymbolicLink());
+  assert.equal(existsSync(f.homeFile), false);
   for (const target of [f.claude, f.codex, f.gemini]) {
     assert.ok(lstatSync(target).isSymbolicLink(), `${target} should be a symlink`);
-    assert.equal(readlinkSync(target), f.homeFile);
+    assert.equal(readlinkSync(target), f.shared);
   }
-  const content = readFileSync(f.homeFile, "utf8");
+  const content = readFileSync(f.shared, "utf8");
   assert.ok(content.startsWith(`${marker}\n# canonical\n- shared rule\n`));
   assert.match(content, /<!-- overlay: gated.md -->\n## Private rule\n- only where mission-work exists\n$/);
   assert.doesNotMatch(content, /requires: mission-work/);
@@ -104,36 +108,59 @@ test("check reports drift when the canonical file changes, and sync re-renders",
   writeFileSync(f.canonical, "# canonical v2\n");
   const check = f.run("--check");
   assert.equal(check.status, 1);
-  assert.match(check.stderr, /stale overlay render: .*home\/AGENTS.md/);
+  assert.match(check.stderr, /stale overlay render: .*\.config\/agent\/AGENTS.md/);
   assert.equal(f.run().status, 0);
   assert.match(readFileSync(f.codex, "utf8"), /# canonical v2/);
 });
 
-test("a generated file falls back to symlinks once the command disappears", (context) => {
+test("the shared file becomes a link to the public rules when no overlay applies any more", (context) => {
   const f = fixture(context, { overlay: gated, tool: "mission-work" });
-  assert.equal(f.run("--cli", "home").status, 0);
+  assert.equal(f.run().status, 0);
   rmSync(join(f.bin, "mission-work"));
-  const check = f.run("--check", "--cli", "home");
+  const check = f.run("--check");
   assert.equal(check.status, 1);
-  assert.match(check.stderr, /stale overlay render/);
-  const sync = f.run("--cli", "home");
-  assert.equal(sync.status, 0, sync.stderr);
-  assert.match(sync.stdout, /linked=3 rendered=0/);
-  assert.equal(readlinkSync(f.claude), f.canonical);
-  assert.equal(readlinkSync(f.homeFile), f.canonical);
+  assert.match(check.stderr, /mismatch: .*\.config\/agent\/AGENTS.md/);
+  assert.equal(f.run().status, 0);
+  assert.equal(readlinkSync(f.shared), f.canonical);
+  assert.equal(readlinkSync(f.claude), f.shared);
+  assert.doesNotMatch(readFileSync(f.claude, "utf8"), /Private rule/);
+
+  writeFileSync(join(f.bin, "mission-work"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  assert.equal(f.run().status, 0);
+  assert.match(readFileSync(f.claude, "utf8"), /Private rule/);
+  assert.equal(readFileSync(f.canonical, "utf8"), "# canonical\n- shared rule\n", "never written through the link");
+  assert.equal(f.run("--public-only").status, 0);
+  assert.equal(readlinkSync(f.shared), f.canonical);
 });
 
-test("--public-only reverts rendered homes and CLI links to canonical symlinks", (context) => {
-  const f = fixture(context, { overlay: gated, tool: "mission-work" });
-  assert.equal(f.run("--cli", "home").status, 0);
-  const sync = f.run("--public-only", "--cli", "home");
-  assert.equal(sync.status, 0, sync.stderr);
-  assert.match(sync.stdout, /linked=3 rendered=0/);
-  assert.equal(readlinkSync(f.homeFile), f.canonical);
-  assert.equal(readlinkSync(f.claude), f.canonical);
+// Claude loads AGENTS.md from every parent folder of a project, so this file
+// reached each session a second time.
+test("a leftover ~/AGENTS.md is removed only after every CLI has the new link", (context) => {
+  for (const options of [{ overlay: gated, tool: "mission-work" }, {}]) {
+    const f = fixture(context, options);
+    if (options.overlay) writeFileSync(f.homeFile, `${marker}\n# canonical\n`);
+    else symlinkSync(f.canonical, f.homeFile);
+    for (const target of [f.claude, f.codex, f.gemini]) {
+      mkdirSync(dirname(target), { recursive: true });
+      symlinkSync(f.homeFile, target);
+    }
+    const check = f.run("--check");
+    assert.equal(check.status, 1);
+    assert.match(check.stderr, /loads the rules twice: .*AGENTS.md/);
+    assert.ok(lstatSync(f.homeFile));
+
+    const sync = f.run(); // gemini is not selected, but its link pointed here
+    assert.equal(sync.status, 0, sync.stderr);
+    assert.equal(lstatSync(f.homeFile, { throwIfNoEntry: false }), undefined);
+    for (const target of [f.claude, f.codex, f.gemini]) {
+      assert.equal(readlinkSync(target), f.shared);
+      assert.match(readFileSync(target, "utf8"), /# canonical/);
+    }
+    assert.equal(f.run("--check").status, 0);
+  }
 });
 
-test("old per-CLI generated copies migrate into symlinks into ~/AGENTS.md", (context) => {
+test("old per-CLI generated copies migrate into symlinks to the shared file", (context) => {
   const f = fixture(context, { overlay: gated, tool: "mission-work" });
   mkdirSync(join(f.home, ".claude"), { recursive: true });
   writeFileSync(
@@ -142,11 +169,11 @@ test("old per-CLI generated copies migrate into symlinks into ~/AGENTS.md", (con
   );
   const check = f.run("--check");
   assert.equal(check.status, 1);
-  assert.match(check.stderr, /stale overlay render: .*CLAUDE.md/);
+  assert.match(check.stderr, /mismatch: .*CLAUDE.md/);
   const sync = f.run();
   assert.equal(sync.status, 0, sync.stderr);
   assert.ok(lstatSync(f.claude).isSymbolicLink());
-  assert.equal(readlinkSync(f.claude), f.homeFile);
+  assert.equal(readlinkSync(f.claude), f.shared);
   assert.equal(f.run("--check").status, 0);
 });
 
@@ -160,27 +187,78 @@ test("a preserved pointer file is left alone even when overlays apply", (context
   assert.match(readFileSync(f.codex, "utf8"), /local notes/);
 });
 
-test("a preserved custom ~/AGENTS.md is never overwritten; targets keep per-CLI renders", (context) => {
+test("somebody's own ~/AGENTS.md stays and does not disturb the sync", (context) => {
   const f = fixture(context, { overlay: gated, tool: "mission-work" });
-  writeFileSync(f.homeFile, `${pointerLine}\n\nmy custom pointer\n`);
-  mkdirSync(join(f.home, ".codex"), { recursive: true });
-  writeFileSync(f.codex, `${pointerLine}\n\nlocal notes\n`);
-  const sync = f.run("--cli", "home");
+  writeFileSync(f.homeFile, "my own notes\n");
+  assert.equal(f.run().status, 0);
+  assert.equal(readFileSync(f.homeFile, "utf8"), "my own notes\n");
+  assert.equal(readlinkSync(f.claude), f.shared);
+  assert.equal(f.run("--check").status, 0);
+});
+
+test("a machine without any CLI still gets the shared file", (context) => {
+  const f = fixture(context);
+  const sync = f.runDetect(); // macOS runs this with bash 3.2
   assert.equal(sync.status, 0, sync.stderr);
-  assert.match(sync.stdout, /rendered=1 preserved=2/);
-  assert.match(readFileSync(f.homeFile, "utf8"), /my custom pointer/);
-  assert.match(readFileSync(f.codex, "utf8"), /local notes/);
-  assert.ok(!lstatSync(f.claude).isSymbolicLink());
-  assert.ok(readFileSync(f.claude, "utf8").startsWith(`${marker}\n`));
-  assert.equal(f.run("--check", "--cli", "home").status, 0);
+  assert.match(sync.stdout, /linked=0 .*clis=none/);
+  assert.equal(readlinkSync(f.shared), f.canonical);
+  assert.equal(f.runDetect("--check").status, 0);
+});
+
+// Claude inside T3 or the desktop app has no command on PATH.
+for (const overlays of [true, false]) test(`a CLI without a command keeps the rules when the old file goes (overlays: ${overlays})`, (context) => {
+  const f = fixture(context, overlays ? { overlay: gated, tool: "mission-work" } : {});
+  if (overlays) writeFileSync(f.homeFile, `${marker}\n# canonical\n`);
+  else symlinkSync(f.canonical, f.homeFile);
+  const profile = join(f.home, ".codex-secondary", "AGENTS.md");
+  const chained = join(f.home, ".claude-secondary", "CLAUDE.md");
+  const unrelated = join(f.home, ".claude-backup");
+  for (const folder of [dirname(f.claude), dirname(f.codex), dirname(profile), dirname(chained), unrelated]) {
+    mkdirSync(folder, { recursive: true });
+  }
+  symlinkSync("../AGENTS.md", f.codex);
+  symlinkSync(f.homeFile, profile);
+  symlinkSync(f.claude, chained);
+
+  assert.match(f.runDetect("--check").stderr, /mismatch: .*\.claude\/CLAUDE\.md/);
+  const sync = f.runDetect();
+  assert.equal(sync.status, 0, sync.stderr);
+  assert.match(sync.stdout, /clis=none/);
+  assert.equal(lstatSync(f.homeFile, { throwIfNoEntry: false }), undefined);
+  for (const target of [f.claude, f.codex, profile, chained]) assert.match(readFileSync(target, "utf8"), overlays ? /Private rule/ : /# canonical/);
+  assert.equal(readlinkSync(chained), f.claude, "a link to another link stays");
+  assert.equal(existsSync(join(unrelated, "CLAUDE.md")), false);
+  assert.equal(existsSync(f.gemini), false);
+  assert.equal(f.runDetect("--check").status, 0);
+});
+
+test("a relative ~/AGENTS.md link to our rules is a leftover too", (context) => {
+  const f = fixture(context);
+  assert.equal(f.run().status, 0);
+  symlinkSync(".config/agent/AGENTS.md", f.homeFile);
+  assert.match(f.run("--check").stderr, /loads the rules twice/);
+  assert.equal(f.run().status, 0);
+  assert.equal(lstatSync(f.homeFile, { throwIfNoEntry: false }), undefined);
+  assert.match(readFileSync(f.shared, "utf8"), /# canonical/);
+});
+
+test("a foreign file in the shared place is never overwritten", (context) => {
+  const f = fixture(context);
+  mkdirSync(dirname(f.shared), { recursive: true });
+  writeFileSync(f.shared, "not ours\n");
+  const sync = f.run();
+  assert.equal(sync.status, 1);
+  assert.match(sync.stderr, /not generated by this script/);
+  assert.equal(readFileSync(f.shared, "utf8"), "not ours\n");
+  assert.equal(existsSync(f.claude), false);
 });
 
 test("agy on PATH counts as gemini and configures ~/.gemini/GEMINI.md", (context) => {
   const f = fixture(context, { tool: "agy" });
   const sync = f.runDetect();
   assert.equal(sync.status, 0, sync.stderr);
-  assert.match(sync.stdout, /clis=home,gemini/);
-  assert.equal(readlinkSync(f.gemini), f.canonical);
+  assert.match(sync.stdout, /clis=gemini/);
+  assert.equal(readlinkSync(f.gemini), f.shared);
   assert.equal(f.runDetect("--check").status, 0);
 });
 
@@ -190,22 +268,22 @@ test("gemini selected with an oversized instruction file fails before writing", 
   assert.equal(sync.status, 1);
   assert.match(sync.stderr, /exceeds Antigravity 10-byte cap \(\d+ bytes\)/);
   assert.equal(existsSync(f.gemini), false);
-  assert.equal(existsSync(f.homeFile), false);
+  assert.equal(existsSync(f.shared), false);
   assert.match(f.run("--cli", "gemini", "--check").stderr, /exceeds Antigravity 10-byte cap/);
-  // Without gemini selected (and no gemini link to ~/AGENTS.md) the same content syncs fine.
+  // Without gemini selected (and no gemini link to the shared file) the same content syncs fine.
   assert.equal(f.run().status, 0, f.run().stderr);
 });
 
-test("claude-only sync still enforces cap when GEMINI.md already links to ~/AGENTS.md", (context) => {
+test("claude-only sync still enforces cap when GEMINI.md already links to the shared file", (context) => {
   const f = fixture(context, { overlay: gated, tool: "mission-work" });
   assert.equal(f.run("--cli", "gemini").status, 0);
   writeFileSync(f.canonical, `# big\n${"x".repeat(25000)}\n`);
-  const before = readFileSync(f.homeFile, "utf8");
+  const before = readFileSync(f.shared, "utf8");
   const sync = f.run(); // claude + codex only, without --cli gemini
   assert.equal(sync.status, 1);
   assert.match(sync.stderr, /exceeds Antigravity 24000-byte cap/);
-  // Existing ~/AGENTS.md was not overwritten with the oversized render.
-  assert.equal(readFileSync(f.homeFile, "utf8"), before);
+  // The shared file was not overwritten with the oversized render.
+  assert.equal(readFileSync(f.shared, "utf8"), before);
 });
 
 test("the default cap rejects a >24000-byte canonical only when gemini is selected", (context) => {

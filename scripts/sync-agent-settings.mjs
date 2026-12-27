@@ -9,8 +9,12 @@
 //    only; skipped on Windows and from git worktrees). Codex is not managed
 //    here: Codex trusts each hook by a hash stored per profile, so a hook
 //    written to `~/.codex/hooks.json` never runs until a person approves it.
+// 3. `claudeMdExcludes` for Claude gets the AGENTS.md of this repository and of
+//    its worktrees, always written from the main checkout. Every
+//    session already has that text through ~/.claude/CLAUDE.md, so sessions in
+//    this repository would load it twice. Other entries in the list stay.
 //
-// Only keys and marked hook entries we own are touched; everything else in the
+// Only keys, list entries and marked hook entries we own are touched; everything else in the
 // file is read, preserved, and written back untouched.
 
 import {
@@ -38,7 +42,7 @@ const SESSION_START_MARKER = "# agent:managed:session-start-sync";
 
 function usage(stream = process.stdout) {
   stream.write("usage: sync-agent-settings [--check] [--cli NAME]...\n\n");
-  stream.write("Pin the agent CLI settings this repo owns (commit co-author trailers off, Claude session-start sync hook).\n");
+  stream.write("Pin the agent CLI settings this repo owns (commit co-author trailers off, Claude session-start sync hook, no second copy of the rules).\n");
   stream.write("Unmanaged keys and hooks in each settings file are preserved. Re-running is safe.\n\n");
   stream.write("Options:\n");
   stream.write("  --check          report drift without changing configuration\n");
@@ -233,7 +237,18 @@ function main(argv) {
       continue;
     }
 
-    const drifted = driftedKeys(current, managed.values);
+    if (current.claudeMdExcludes !== undefined && !Array.isArray(current.claudeMdExcludes)) {
+      failures.push(`invalid claudeMdExcludes in ${path}`);
+      continue;
+    }
+    const excludes = current.claudeMdExcludes || [];
+    const ownRules = [join(repoRoot, "AGENTS.md"), `${repoRoot}-worktrees/*/AGENTS.md`];
+    const values = {
+      ...managed.values,
+      claudeMdExcludes: mainCheckout ? [...new Set([...excludes, ...ownRules])] : excludes,
+    };
+    if (values.claudeMdExcludes.length === 0) delete values.claudeMdExcludes;
+    const drifted = driftedKeys(current, values);
     let hookResult = { drifted: false, nextHooks: current.hooks };
     if (!hooksSupported) {
       process.stdout.write(`skipped: ${path} (session-start hook unsupported on win32)\n`);
@@ -253,7 +268,7 @@ function main(argv) {
       continue;
     }
 
-    const summaryParts = drifted.map((key) => `${key}=${JSON.stringify(managed.values[key])}`);
+    const summaryParts = drifted.map((key) => `${key}=${JSON.stringify(values[key])}`);
     if (hookResult.drifted) summaryParts.push("hooks.SessionStart");
     const summary = summaryParts.join(", ");
 
@@ -262,7 +277,7 @@ function main(argv) {
       continue;
     }
 
-    const updated = { ...current, ...managed.values };
+    const updated = { ...current, ...values };
     if (hookResult.drifted) updated.hooks = hookResult.nextHooks;
     try {
       writeSettings(path, updated, raw);

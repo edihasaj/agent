@@ -155,7 +155,7 @@ printf 'Agent setup: platform=%s mode=%s\n' "$platform" "$mode"
 if [[ "${#selected_clis[@]}" -gt 0 ]]; then
   printf 'CLIs: %s\n' "$(IFS=,; echo "${selected_clis[*]}")"
 else
-  printf 'CLIs: none detected; configuring only ~/AGENTS.md\n'
+  printf 'CLIs: none detected; configuring only ~/.config/agent/AGENTS.md\n'
 fi
 if [[ "${#missing_clis[@]}" -gt 0 ]]; then
   printf 'Skipped: %s\n' "$(IFS=,; echo "${missing_clis[*]}")"
@@ -189,7 +189,6 @@ fi
 instruction_args=()
 [[ "$mode" == "check" ]] && instruction_args+=(--check)
 [[ "$include_private" -eq 0 ]] && instruction_args+=(--public-only)
-instruction_args+=(--cli home)
 if [[ "${#selected_clis[@]}" -gt 0 ]]; then
   for cli_name in "${selected_clis[@]}"; do
     instruction_args+=(--cli "$cli_name")
@@ -218,7 +217,7 @@ if [[ "${#registry_args[@]}" -gt 0 ]]; then
   "$repo_root/scripts/sync-agent-skills.sh" "${skill_args[@]}"
 fi
 
-"$repo_root/scripts/sync-agent-instructions.sh" "${instruction_args[@]}"
+"$repo_root/scripts/sync-agent-instructions.sh" "${instruction_args[@]+"${instruction_args[@]}"}"
 
 mcp_args=()
 [[ "$mode" == "check" ]] && mcp_args+=(--check)
@@ -286,7 +285,7 @@ if [[ "$mode" == "sync" ]]; then
     [[ "$include_private" -eq 0 ]] && verify_skill_args+=(--public-only)
     "$repo_root/scripts/sync-agent-skills.sh" "${verify_skill_args[@]}"
   fi
-  verify_instruction_args=(--check --cli home)
+  verify_instruction_args=(--check)
   [[ "$include_private" -eq 0 ]] && verify_instruction_args+=(--public-only)
   if [[ "${#selected_clis[@]}" -gt 0 ]]; then
     for cli_name in "${selected_clis[@]}"; do

@@ -228,7 +228,8 @@ function New-InstructionTarget([string]$Destination, [string]$PointerLine) {
 
 function Sync-Instructions([bool]$CheckOnly, [string[]]$Clis) {
     $PointerLine = "READ $CanonicalInstructions BEFORE ANYTHING (skip if missing)."
-    $Targets = [ordered]@{ home = (Join-Path $UserHome "AGENTS.md") }
+    $FailuresBefore = $script:Failures
+    $Targets = [ordered]@{}
     foreach ($CliName in $Clis) {
         switch ($CliName) {
             codex { $Targets["codex"] = Join-Path (Join-Path $UserHome ".codex") "AGENTS.md" }
@@ -267,8 +268,38 @@ function Sync-Instructions([bool]$CheckOnly, [string[]]$Clis) {
         }
         New-InstructionTarget $Destination $PointerLine
     }
-    $ConfiguredClis = @("home") + @($Clis)
-    Write-Output "instructions $($(if ($CheckOnly) { 'check' } else { 'sync' })) complete: clis=$($ConfiguredClis -join ',')"
+    # Claude inside another app has no command on PATH, but it has its folder.
+    $ClaudeFile = Join-Path (Join-Path $UserHome ".claude") "CLAUDE.md"
+    if ((Test-Path -LiteralPath (Split-Path $ClaudeFile) -PathType Container) -and -not (Get-ExistingItem $ClaudeFile)) {
+        if ($CheckOnly) {
+            Write-Failure "missing or mismatched instruction target: $ClaudeFile"
+        } else {
+            New-InstructionTarget $ClaudeFile $PointerLine
+        }
+    }
+
+    # Claude also loads AGENTS.md from every parent folder of a project, so an
+    # earlier target of ours in the home folder loads the rules a second time.
+    $LegacyHome = Join-Path $UserHome "AGENTS.md"
+    $LegacyItem = Get-ExistingItem $LegacyHome
+    if ($LegacyItem -and -not $LegacyItem.PSIsContainer) {
+        $IsLink = [bool]($LegacyItem.Attributes -band [IO.FileAttributes]::ReparsePoint)
+        $IsOurs = if ($IsLink) {
+            (Get-LinkTarget $LegacyHome) -eq $CanonicalInstructions
+        } else {
+            [IO.File]::ReadAllText($LegacyHome).Trim() -eq $PointerLine
+        }
+        if ($IsOurs -and $CheckOnly) {
+            Write-Failure "loads the rules twice: $LegacyHome"
+        } elseif ($IsOurs -and $script:Failures -gt $FailuresBefore) {
+            Write-Output "kept until every target is linked: $LegacyHome"
+        } elseif ($IsOurs -and $IsLink) {
+            Remove-Link $LegacyHome
+        } elseif ($IsOurs) {
+            Remove-Item -LiteralPath $LegacyHome -Force
+        }
+    }
+    Write-Output "instructions $($(if ($CheckOnly) { 'check' } else { 'sync' })) complete: clis=$($Clis -join ',')"
 }
 
 function Sync-Mcps([bool]$CheckOnly, [string[]]$Clis) {
@@ -386,7 +417,7 @@ Write-Output "Agent setup: platform=windows mode=$($(if ($Check) { 'check' } els
 if ($SelectedClis.Count -gt 0) {
     Write-Output "CLIs: $($SelectedClis -join ',')"
 } else {
-    Write-Output "CLIs: none detected; configuring only $UserHome\AGENTS.md"
+    Write-Output "CLIs: none detected; no instruction files to link"
 }
 if (-not $PublicOnly -and (Test-Path -LiteralPath $PrivateSkillsRoot -PathType Container)) {
     Write-Output "Private skills: $PrivateSkillsRoot"

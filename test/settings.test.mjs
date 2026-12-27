@@ -13,6 +13,8 @@ const expectedSessionStart = {
   hooks: [{ type: "command", command: expectedWrapper }],
 };
 
+const ownRules = [join(repoRoot, "AGENTS.md"), `${repoRoot}-worktrees/*/AGENTS.md`];
+
 function runSync(home, args = [], extraEnv = {}) {
   return spawnSync(process.execPath, [script, ...args], {
     encoding: "utf8",
@@ -45,6 +47,7 @@ test("sync turns off co-author trailers and installs session-start hook when mis
     model: "opus",
     permissions: { allow: ["Bash"] },
     includeCoAuthoredBy: false,
+    claudeMdExcludes: ownRules,
     hooks: {
       SessionStart: [expectedSessionStart],
     },
@@ -59,6 +62,7 @@ test("sync creates the settings file when the CLI has never been configured", (c
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(readClaudeSettings(home), {
     includeCoAuthoredBy: false,
+    claudeMdExcludes: ownRules,
     hooks: {
       SessionStart: [expectedSessionStart],
     },
@@ -77,6 +81,7 @@ test("sync overrides an explicit true rather than leaving the trailer on", (cont
 test("sync is idempotent once the setting and hook are pinned", (context) => {
   const home = makeHome(context, {
     includeCoAuthoredBy: false,
+    claudeMdExcludes: ownRules,
     model: "sonnet",
     hooks: { SessionStart: [expectedSessionStart] },
   });
@@ -93,8 +98,21 @@ test("check reports drift without writing", (context) => {
   const result = runSync(home, ["--check", "--cli", "claude"]);
 
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /expected includeCoAuthoredBy=false, hooks\.SessionStart/);
+  assert.match(result.stderr, /expected includeCoAuthoredBy=false, claudeMdExcludes=\[.*\/AGENTS\.md"\], hooks\.SessionStart/);
   assert.deepEqual(readClaudeSettings(home), { model: "opus" });
+});
+
+test("this repository's own rules are excluded once and other entries stay", (context) => {
+  const home = makeHome(context, { claudeMdExcludes: ["/work/vendor/AGENTS.md"] });
+  assert.equal(runSync(home, ["--cli", "claude"]).status, 0);
+  assert.equal(runSync(home, ["--cli", "claude"]).status, 0);
+  assert.deepEqual(readClaudeSettings(home).claudeMdExcludes, ["/work/vendor/AGENTS.md", ...ownRules]);
+
+  const broken = makeHome(context, { claudeMdExcludes: "AGENTS.md" });
+  const result = runSync(broken, ["--cli", "claude"]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /invalid claudeMdExcludes/);
+  assert.deepEqual(readClaudeSettings(broken), { claudeMdExcludes: "AGENTS.md" });
 });
 
 test("unreadable settings fail loudly instead of being clobbered", (context) => {
@@ -130,6 +148,7 @@ test("hook registration preserves existing Recall and routed hooks in Claude and
   };
   const home = makeHome(context, {
     includeCoAuthoredBy: false,
+    claudeMdExcludes: ownRules,
     hooks: {
       SessionStart: [recallClaudeSessionStart],
       PreToolUse: [routedPreToolUse],
@@ -172,7 +191,7 @@ test("Codex hooks.json is never created, modified or reported, even beside other
   const check = runSync(home, ["--check", "--cli", "codex", "--cli", "claude"]);
   assert.equal(check.status, 1);
   assert.doesNotMatch(check.stderr, /hooks\.json/);
-  assert.match(check.stderr, /settings\.json: expected includeCoAuthoredBy=false, hooks\.SessionStart/);
+  assert.match(check.stderr, /settings\.json: expected includeCoAuthoredBy=false, .*hooks\.SessionStart/);
 
   const sync = runSync(home, ["--cli", "codex"]);
   assert.equal(sync.status, 0, sync.stderr);
@@ -249,6 +268,6 @@ test("Windows skips session-start hook registration while keeping Claude setting
 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /skipped:.*session-start hook unsupported on win32/);
-  assert.deepEqual(readClaudeSettings(home), { model: "opus", includeCoAuthoredBy: false });
+  assert.deepEqual(readClaudeSettings(home), { model: "opus", includeCoAuthoredBy: false, claudeMdExcludes: ownRules });
   assert.equal(existsSync(join(home, ".codex", "hooks.json")), false);
 });

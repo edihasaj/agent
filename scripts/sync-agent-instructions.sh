@@ -17,18 +17,17 @@ first line.
 
 Private instruction overlays (default: ../manager/instructions/*.md) are
 appended only on machines that satisfy each overlay's first-line gate,
-`<!-- requires: cmd[, cmd...] -->`. When at least one overlay applies, a single
-generated file (canonical + overlays) is written at $HOME/AGENTS.md and every
-other selected target (CLAUDE.md, GEMINI.md, ...) becomes a symlink to it. If
-$HOME/AGENTS.md is a user-preserved non-generated file, the generated content is
-written per target instead. When no overlay applies, every target is a symlink
-to the canonical file. `gemini` is detected as `gemini`, `agy` or `antigravity`.
+`<!-- requires: cmd[, cmd...] -->`. Every CLI target (CLAUDE.md, GEMINI.md, ...)
+is a symlink to one shared file, $HOME/.config/agent/AGENTS.md. That file is
+generated (canonical + overlays) when an overlay applies, else a symlink to the
+canonical file. An older generated $HOME/AGENTS.md is removed, because Claude
+loads it a second time. `gemini` is detected as `gemini`, `agy` or `antigravity`.
 
 Options:
   --check        report drift without changing files
   --public-only  ignore private instruction overlays
   --all-clis     configure every supported CLI, installed or not
-  --cli NAME     configure home, codex, claude, opencode, or gemini;
+  --cli NAME     configure codex, claude, opencode, or gemini;
                  repeat to configure multiple CLIs
 
 Environment overrides:
@@ -133,7 +132,6 @@ if [[ "${#overlays[@]}" -gt 0 ]]; then
 fi
 
 if [[ "${#selected_clis[@]}" -eq 0 ]]; then
-  selected_clis=(home)
   for cli_name in "${supported_clis[@]}"; do
     if [[ "$all_clis" -eq 1 ]] || cli_detected "$cli_name"; then
       selected_clis+=("$cli_name")
@@ -141,11 +139,16 @@ if [[ "${#selected_clis[@]}" -eq 0 ]]; then
   done
 fi
 
+# The one file every CLI links to. It must not sit in a parent folder of any
+# project: Claude also loads AGENTS.md from every parent folder, so a file at
+# $HOME/AGENTS.md reached each session twice.
+shared_destination="$HOME/.config/agent/AGENTS.md"
+legacy_home="$HOME/AGENTS.md"
+
 targets=()
 cli_names=()
-for cli_name in "${selected_clis[@]}"; do
+for cli_name in "${selected_clis[@]+"${selected_clis[@]}"}"; do
   case "$cli_name" in
-    home) destination="$HOME/AGENTS.md" ;;
     codex) destination="$HOME/.codex/AGENTS.md" ;;
     claude) destination="$HOME/.claude/CLAUDE.md" ;;
     opencode) destination="$HOME/.config/opencode/AGENTS.md" ;;
@@ -166,19 +169,19 @@ done
 
 # Antigravity caps per-file instruction bytes; fail BEFORE writing any files so
 # an oversized render never silently truncates in Antigravity (including when a
-# non-gemini sync updates the shared $HOME/AGENTS.md behind an existing link).
-home_destination="$HOME/AGENTS.md"
+# non-gemini sync updates the shared file behind an existing link).
 gemini_destination="$HOME/.gemini/GEMINI.md"
-gemini_selected=0
-for cli_name in "${cli_names[@]}"; do
-  [[ "$cli_name" == "gemini" ]] && gemini_selected=1
-done
-gemini_linked_to_home=0
-if [[ -n "$rendered_expected" && -L "$gemini_destination" && "$(readlink "$gemini_destination")" == "$home_destination" ]]; then
-  gemini_linked_to_home=1
+gemini_linked=0
+if [[ -L "$gemini_destination" ]]; then
+  case "$(readlink "$gemini_destination")" in
+    "$shared_destination"|"$legacy_home") gemini_linked=1 ;;
+  esac
 fi
+for cli_name in "${cli_names[@]+"${cli_names[@]}"}"; do
+  [[ "$cli_name" == "gemini" ]] && gemini_linked=1
+done
 failures=0
-if [[ "$gemini_selected" -eq 1 || "$gemini_linked_to_home" -eq 1 ]]; then
+if [[ "$gemini_linked" -eq 1 ]]; then
   size_source="$canonical_source"
   [[ -n "$rendered_expected" ]] && size_source="$rendered_expected"
   size="$(wc -c < "$size_source" | tr -d '[:space:]')"
@@ -203,122 +206,54 @@ write_rendered() {
   temporary="$(mktemp "${destination}.tmp.XXXXXX")"
   cp "$rendered_expected" "$temporary"
   chmod 0644 "$temporary"
-  [[ -L "$destination" ]] && rm -f "$destination"
-  mv "$temporary" "$destination"
+  mv -f "$temporary" "$destination"
 }
 
-# With overlays, one generated file lives at $HOME/AGENTS.md and every other
-# target symlinks to it. A user-preserved $HOME/AGENTS.md is never overwritten;
-# then each target keeps its own generated copy.
-home_adopted=0
-if [[ -n "$rendered_expected" ]] &&
-  { [[ -L "$home_destination" ]] || is_generated "$home_destination" || [[ ! -e "$home_destination" ]]; }; then
-  home_adopted=1
-fi
+# Replaces a link or file of ours in one step, so a CLI that starts right now, or
+# a sync that is interrupted, never finds the rules missing.
+link_to() {
+  local source="$1" destination="$2" temporary
+  mkdir -p "$(dirname "$destination")"
+  temporary="$destination.tmp.$$"
+  rm -f "$temporary"
+  ln -s "$source" "$temporary"
+  mv -f "$temporary" "$destination"
+}
 
-if [[ "$home_adopted" -eq 1 ]]; then
-  if is_generated "$home_destination" && cmp -s "$rendered_expected" "$home_destination"; then
-    rendered=$((rendered + 1))
+# Shared file: the render where overlays apply, else a link to the public file.
+if [[ -e "$shared_destination" && ! -L "$shared_destination" ]] && ! is_generated "$shared_destination"; then
+  echo "error: not generated by this script, move it away: $shared_destination" >&2
+  exit 1
+fi
+if [[ -n "$rendered_expected" ]]; then
+  if is_generated "$shared_destination" && cmp -s "$rendered_expected" "$shared_destination"; then
+    rendered=1
   elif [[ "$mode" == "check" ]]; then
-    echo "stale overlay render: $home_destination" >&2
+    echo "stale overlay render: $shared_destination" >&2
     failures=$((failures + 1))
   else
-    write_rendered "$home_destination"
-    rendered=$((rendered + 1))
+    write_rendered "$shared_destination"
+    rendered=1
+  fi
+elif [[ ! -L "$shared_destination" || "$(readlink "$shared_destination")" != "$canonical_source" ]]; then
+  if [[ "$mode" == "check" ]]; then
+    echo "mismatch: $shared_destination -> $canonical_source" >&2
+    failures=$((failures + 1))
+  else
+    link_to "$canonical_source" "$shared_destination"
   fi
 fi
 
-for destination in "${targets[@]}"; do
-  if [[ "$home_adopted" -eq 1 ]]; then
-    if [[ "$destination" == "$home_destination" ]]; then
-      continue
-    fi
-
-    # Non-home targets are symlinks to the single rendered $HOME/AGENTS.md.
-    # A regular generated copy is the old per-CLI behavior: migrate it.
-    if is_generated "$destination"; then
-      if [[ "$mode" == "check" ]]; then
-        echo "stale overlay render: $destination" >&2
-        failures=$((failures + 1))
-      else
-        mkdir -p "$(dirname "$destination")"
-        rm -f "$destination"
-        ln -s "$home_destination" "$destination"
-        linked=$((linked + 1))
-      fi
-      continue
-    fi
-
-    if [[ -L "$destination" ]]; then
-      if [[ "$(readlink "$destination")" == "$home_destination" && -r "$destination" ]]; then
-        linked=$((linked + 1))
-      elif [[ "$mode" == "check" ]]; then
-        echo "mismatch: $destination -> $home_destination" >&2
-        failures=$((failures + 1))
-      else
-        ln -sfn "$home_destination" "$destination"
-        linked=$((linked + 1))
-      fi
-      continue
-    fi
-
-    if [[ -e "$destination" && ! -f "$destination" ]]; then
-      echo "error: instruction target is not a file: $destination" >&2
-      failures=$((failures + 1))
-      continue
-    fi
-
-    if [[ ! -e "$destination" ]]; then
-      if [[ "$mode" == "check" ]]; then
-        echo "missing: $destination" >&2
-        failures=$((failures + 1))
-      else
-        mkdir -p "$(dirname "$destination")"
-        ln -s "$home_destination" "$destination"
-        linked=$((linked + 1))
-      fi
-      continue
-    fi
-    # Regular user file: fall through to the pointer-preservation logic below.
-  elif [[ -n "$rendered_expected" ]]; then
-    if is_generated "$destination" && cmp -s "$rendered_expected" "$destination"; then
-      rendered=$((rendered + 1))
-      continue
-    fi
-    if [[ -L "$destination" ]] || is_generated "$destination" || [[ ! -e "$destination" ]]; then
-      if [[ "$mode" == "check" ]]; then
-        echo "stale overlay render: $destination" >&2
-        failures=$((failures + 1))
-      else
-        write_rendered "$destination"
-        rendered=$((rendered + 1))
-      fi
-      continue
-    fi
-  elif is_generated "$destination"; then
-    # Overlays no longer apply here; fall back to the plain symlink.
-    if [[ "$mode" == "check" ]]; then
-      echo "stale overlay render: $destination" >&2
+for destination in "${targets[@]+"${targets[@]}"}"; do
+  # Ours: any link, and the generated copies of earlier versions.
+  if [[ -L "$destination" || ! -e "$destination" ]] || is_generated "$destination"; then
+    if [[ -L "$destination" && "$(readlink "$destination")" == "$shared_destination" && -r "$destination" ]]; then
+      linked=$((linked + 1))
+    elif [[ "$mode" == "check" ]]; then
+      echo "mismatch: $destination -> $shared_destination" >&2
       failures=$((failures + 1))
     else
-      rm -f "$destination"
-      ln -s "$canonical_source" "$destination"
-      linked=$((linked + 1))
-    fi
-    continue
-  fi
-
-  if [[ -L "$destination" ]]; then
-    if [[ "$(readlink "$destination")" == "$canonical_source" && -r "$destination" ]]; then
-      linked=$((linked + 1))
-      continue
-    fi
-
-    if [[ "$mode" == "check" ]]; then
-      echo "mismatch: $destination -> $canonical_source" >&2
-      failures=$((failures + 1))
-    else
-      ln -sfn "$canonical_source" "$destination"
+      link_to "$shared_destination" "$destination"
       linked=$((linked + 1))
     fi
     continue
@@ -356,16 +291,45 @@ for destination in "${targets[@]}"; do
     preserved=$((preserved + 1))
     continue
   fi
+done
 
+# A CLI that this run did not select, for example Claude inside another app with
+# no command on PATH, must not lose the rules together with the old file. Its
+# folder is enough to give it a link. Profile folders only keep links they have.
+for destination in "$HOME/.codex/AGENTS.md" "$HOME/.claude/CLAUDE.md" "$HOME/.config/opencode/AGENTS.md" \
+  "$gemini_destination" "$HOME"/.claude-*/CLAUDE.md "$HOME"/.codex-*/AGENTS.md; do
+  if [[ -L "$destination" ]]; then
+    target="$(readlink "$destination")"
+    [[ "$target" == /* ]] || target="$(dirname "$destination")/$target"
+    [[ "$(dirname "$target")" -ef "$HOME" && "$(basename "$target")" == "AGENTS.md" ]] || continue
+  elif [[ -e "$destination" || ! -d "$(dirname "$destination")" ]]; then
+    continue
+  fi
   if [[ "$mode" == "check" ]]; then
-    echo "missing: $destination" >&2
+    echo "mismatch: $destination -> $shared_destination" >&2
     failures=$((failures + 1))
   else
-    mkdir -p "$(dirname "$destination")"
-    ln -s "$canonical_source" "$destination"
-    linked=$((linked + 1))
+    link_to "$shared_destination" "$destination"
   fi
 done
+
+# Every CLI has its own link now. A leftover of ours in the home folder would
+# load the rules a second time; somebody's own file there stays.
+if [[ -L "$legacy_home" && ( "$legacy_home" -ef "$canonical_source" || "$legacy_home" -ef "$shared_destination" ) ]]; then
+  is_leftover=1
+elif is_generated "$legacy_home"; then
+  is_leftover=1
+else
+  is_leftover=0
+fi
+if [[ "$is_leftover" -eq 1 ]]; then
+  if [[ "$mode" == "check" ]]; then
+    echo "loads the rules twice: $legacy_home" >&2
+    failures=$((failures + 1))
+  elif [[ "$failures" -eq 0 ]]; then
+    rm -f "$legacy_home"
+  fi
+fi
 
 if [[ "$failures" -ne 0 ]]; then
   echo "instruction sync failed: $failures issue(s)" >&2
@@ -378,5 +342,6 @@ if [[ "${#overlays[@]}" -gt 0 ]]; then
   for overlay in "${overlays[@]}"; do overlay_names+=("$(basename "$overlay")"); done
   overlay_list="$(IFS=,; echo "${overlay_names[*]}")"
 fi
-cli_list="$(IFS=,; echo "${cli_names[*]}")"
+cli_list="none"
+[[ "${#cli_names[@]}" -gt 0 ]] && cli_list="$(IFS=,; echo "${cli_names[*]}")"
 echo "instructions $mode complete: linked=$linked rendered=$rendered preserved=$preserved overlays=$overlay_list clis=$cli_list"
