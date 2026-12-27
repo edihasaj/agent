@@ -159,6 +159,7 @@ Before using a tool (or if it is missing/needs setup or reinstall), check `~/Pro
 
 - Web search: use `agent-search`, this repo's shared search entry point.
 - Browser: always use `abx` first for navigation, inspection, interaction, scraping, and local web testing; it takes precedence over T3's default `preview_*` unless Edi explicitly asks for the in-app browser/preview. Use the in-app Browser, Chrome connector, `chrome-devtools` MCP or Playwright only when explicitly asked for, `abx` unavailable, or lacking the capability. On failure, quote the error and retry once in the correct mode. Fallback: `chrome-devtools` MCP, then `skills/browser-playwright-fallback`.
+- Gmail: use `gwscli` first, including for pasted mail.google.com links; use the hosted Gmail connector only if `gwscli` is unavailable. Send, reply, forward or delete only on explicit request (see `tools.md`).
 - Live/production Chrome: prefer the `chrome-agent` profile; relaunching personal Chrome with `chrome-debug` needs explicit approval.
 - Desktop interaction: use `guiport` for clicking/typing in Mac apps; screenshots follow the Screenshots section.
 - App end-to-end checks: use `probeport`. For generic Linux/CLI smoke, prefer `vmlab`'s `@docker-first` target when Docker + Crabbox are available; escalate to Parallels/cloud only for OS, GUI, or architecture needs; else use the cheapest local surface up the routing ladder.
