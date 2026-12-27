@@ -209,7 +209,8 @@ When a capture fails, run `guiport doctor` on the same Mac:
 
 | Error | Meaning | Do |
 | --- | --- | --- |
-| `screen_locked` | The Mac is locked and automatic unlocking is off or paused | Check `guiport unlock status`. After somebody touched the Mac, wait two minutes and retry; otherwise ask Edi to unlock it |
+| `unlock_person_present` | Somebody just used that Mac, also through Screen Sharing | Leave the Mac to them; retry two minutes after the last touch |
+| `screen_locked` | The Mac is locked and automatic unlocking is off | Check `guiport unlock status`, then ask Edi to unlock it |
 | `agent_outdated` | guiport was upgraded, its background agent was not restarted | `guiport agent restart`, then retry |
 | "no agent is running in the GUI session" | Over SSH the picture would count as `sshd-session` | `guiport agent install`, then retry |
 | `capture_refused`, `capture_timeout` | macOS dropped the connection | Retry once, then report the exact error |
