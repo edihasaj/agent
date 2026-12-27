@@ -199,11 +199,9 @@ sips -g pixelWidth -g pixelHeight <file>
 `ios` or `android` target for mobile capture. Available flags include
 `--text-only`, `--budget <tok>`, `--webp`, and `--json`.
 
-On macOS shotport takes every picture through guiport, which holds the only
-Screen Recording permission. Raw `screencapture` counts as the terminal or, over
-SSH, as `sshd-session`. macOS then asks whether that program may "bypass the
-system private window picker", and no other app can come forward until somebody
-answers. Do not click **Allow**: it gives every SSH session the screen.
+On macOS shotport captures through guiport, which holds the only permission.
+Raw `screencapture` raises a dialog for the terminal or `sshd-session` that
+blocks the Mac. Never click **Allow** there.
 
 When a capture fails, run `guiport doctor` on the same Mac:
 
@@ -320,9 +318,8 @@ axe tap --udid <udid> -x <x> -y <y>
 
 ## Obsidian
 
-Work on the Markdown files in `~/Documents/main` directly. The app's `obsidian`
-command only answers while Obsidian is open on that Mac with its command line
-interface turned on, which our Macs do not have.
+Edit the Markdown files in `~/Documents/main` directly. The `obsidian` command is
+not set up on our Macs.
 
 ## Recall
 

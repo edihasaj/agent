@@ -47,8 +47,8 @@ drift and break silently.
 - External source intake: compare/summarize external AGENTS/guardrails and map principles to Edi-owned paths/tools before copying. Importing rules/tools or adding tools, skills, or data-source stacks needs Edi approval.
 
 ## Screenshots ("use a screenshot")
-- Capture with `shotport` first, using the matching app/session/target, also over SSH. Never run raw `screencapture`: macOS then asks whether the terminal or `sshd-session` may record the screen, and that dialog blocks the Mac.
-- If capture is empty or fails, run `guiport doctor` on that Mac, follow its hint and retry once (see Screenshots in `tools.md`). Still failing: report the exact error. Never answer a macOS permission dialog; tell Edi which Mac shows it.
+- Capture with `shotport` (matching app/session/target, also over SSH), never raw `screencapture`.
+- On failure: `guiport doctor`, then Screenshots in `tools.md`. Never answer a macOS permission dialog; tell Edi.
 - For a saved screenshot, pick the newest PNG in `~/Desktop` or `~/Downloads`; verify the UI, not the filename.
 - For asset replacement, inspect pixel size (prefer 2×), preserve dimensions, run the gate, verify CI.
 
@@ -164,7 +164,7 @@ Before using a tool (or if it is missing/needs setup or reinstall), check `~/Pro
 - Desktop interaction: use `guiport` for clicking/typing in Mac apps; screenshots follow the Screenshots section.
 - App end-to-end checks: use `probeport`. For generic Linux/CLI smoke, prefer `vmlab`'s `@docker-first` target when Docker + Crabbox are available; escalate to Parallels/cloud only for OS, GUI, or architecture needs; else use the cheapest local surface up the routing ladder.
 - Repeatable run/test/deploy scripts → save to the project's storage home (e.g. `~/Projects/manager` runbooks/scripts); check there first.
-- Obsidian: read and write the Markdown files in the vault folder (see Important locations). The `obsidian` CLI needs the open app and is not set up on our Macs.
+- Obsidian: edit the vault's Markdown files directly.
 - MCP policy: follow `~/Projects/manager/configs/mcps.json` and `docs/mcp-profiles.md` (`chrome-devtools` is an optional fallback, not global).
 
 ## Slash Commands

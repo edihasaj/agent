@@ -6,8 +6,7 @@ Use `shotport` first for screenshots and screen inspection. Prefer
 `shotport window` for the frontmost app; otherwise select `app`, `browser`,
 `desktop`, `ios`, or `android`. Read extracted accessibility text before opening
 pixels. If capture is empty or fails, run `guiport doctor` on that Mac and follow
-the table under Screenshots in `tools.md`. Never use raw `screencapture` as a
-fallback; it raises a permission dialog that blocks the Mac.
+the table under Screenshots in `tools.md`. Never use raw `screencapture`.
 
 For an existing screenshot, inspect the newest PNG in `~/Desktop` or
 `~/Downloads`; verify the UI rather than trusting its filename. For asset
