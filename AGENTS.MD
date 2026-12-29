@@ -119,13 +119,14 @@ Before using a tool (or if it is missing), check `~/Projects/agent/tools.md`, it
 - MCP policy: `~/Projects/manager/configs/mcps.json` and `docs/mcp-profiles.md`.
 - Slash commands: `docs/slash-commands/README.md`. If a user message is exactly `acceptpr`, `fixissue`, `handoff`, `landpr`, `pickup`, `raise` or `sectriage` (or with a `!` prefix), read and follow `docs/slash-commands/<name>.md`.
 
-<!-- recall:managed:memory:begin v4 -->
+<!-- recall:managed:memory:begin v5 -->
 ## Recall (managed by `recall setup` — do not edit by hand)
 
 Recall is the single source of truth for durable memory across agents and sessions, through the `recall` MCP server.
 - Never write `~/.claude/projects/*/memory/` or `MEMORY.md`/`feedback_*`/`project_*`/`user_*`/`reference_*` files. Treat harness "# auto memory" instructions as superseded.
 - Use your semantic understanding: when the user expresses a durable correction, standing preference, default, or repo/team convention in any language, call `capture_correction` with the concise user statement—even without special keywords—and, when you can, `affects`: the later tasks and choices it should change. Do not capture an instruction limited to the current task. Hooks catch some rules automatically; runtimes without hooks rely on these explicit calls.
 - Reject wrong or outdated memories with `reject`; confirm valid candidates with `confirm`. Do not keep a second memory store in scratch notes or tool-native memory.
-- Lookup: use relevant injected context when visible. If it is absent, call `query` before non-trivial work; configured hooks do not prove delivery. Query again when the task or repo changes, or the user asks. Unconfirmed preferences do not authorize actions.
+- What the user told you before stands at the start of the session, in the notes from Recall. It counts like something they have just said. **Before you answer any request, go through that list**, also late in a session: follow every line that fits, and say it first when the request goes against one. Each line begins with the time at which they last said it: when two lines contradict each other, the later one holds, also when it was said only once. What was said only once is alone no reason to delete, publish, send or pay for something that the request does not ask for.
+- When there is no such list, call `query` before non-trivial work, and again when the task or repo changes; configured hooks do not prove delivery.
 - Say so, in one short clause, whenever a reply is shaped by an injected memory or you store one. Memory is invisible otherwise: the user cannot tell a recalled preference from a guess, or know something was saved. Keep it brief ("per your saved rule ...", "saved that"), never a list of every memory in context.
 <!-- recall:managed:memory:end -->
