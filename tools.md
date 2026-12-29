@@ -81,7 +81,7 @@ gate-slot --status        # who holds each slot and for how long
   gates do not deadlock.
 - Exit status is the command's own; 125 means `gate-slot` itself failed.
 
-`gate-slot` does not limit memory. On the Mac Studio the `memback` guard ends the biggest job when memory runs out,
+`gate-slot` does not limit memory. On Studio, macbook-server and macbook-work the `memback` guard ends the biggest job when memory runs out,
 with signal 15 or 9 (exit status 143 or 137). `memback status` shows whether it did. Do not start the same command
 again as it was: find what grows, run fewer workers, or give each test its own memory limit.
 
