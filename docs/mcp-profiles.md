@@ -14,6 +14,7 @@ owned launcher. Keep secrets in machine-local environment files, never Git.
 
 ## Profiles
 
+- `mission-runtime` connects Codex and Claude on Studio to Wieldr. Both Wieldr and Routed use that server name to prevent Claude workers from starting another job. The Manager manifest limits Codex to overview, memory, submission, status and cancellation. Keep `mcp__mission-runtime__mission_attention` in Claude's permission deny list across profiles. Edi makes those decisions. Clients read the operator token through the existing token-file helper.
 - `chrome-devtools` -> `chrome-devtools-mcp@1.7.0 --autoConnect`
 - `recall` -> local Recall app MCP runtime (installer-owned; `recall setup --mcp-transport http` points clients at the daemon's shared `http://127.0.0.1:7890/mcp`)
 - `routed` -> native HTTP to the `routed-ops` Cloudflare Worker (URL in `manager/configs/mcps.json`, token-file auth via `~/.config/routed/worker-token`, zero local server overhead), host-scoped in `manager/configs/mcps.json`; CLI `routed pick --json` is primary and this shared HTTP MCP is the fallback

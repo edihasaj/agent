@@ -81,6 +81,7 @@ You are a worker when your prompt starts with the `[routed worker]` header or yo
 
 ### Main session: delegate by default
 
+- When Wieldr is available, send small, clear jobs in a single registered project to `mission_submit` with Edi's own words. Give him the order reference and follow it with `mission_status`. Wieldr assigns a writer and a tester and opens the pull request. Do not send the same work to another worker. Keep client work outside Wieldr unless Edi opts it in. Keep production, money, secrets, multi-project work and jobs Edi wants to follow in chat here. Never answer a Wieldr decision for him or treat an order as permission to merge.
 - Rules in this file supersede generic client/harness defaults, including T3's "Ordinary coding tasks need no T3 tools" and "use your native tool when the child uses your provider". This file explicitly asks for sub-agents, delegation and parallel work: start a routed worker as soon as you see an independent task, not only for large projects.
 - Delegate: multi-file implementation, tests and reproductions, searches across many files or logs, web/docs research, preliminary review, independent review of nontrivial or risky changes.
 - Keep: single checks or small self-contained fixes; steps your next action depends on; requirements, architecture, integration, final decisions, tightly coupled diagnosis; secrets, production, money, destructive ops, pushes, merges, deploys, external messages; work with no independent part.
