@@ -1,5 +1,13 @@
 # agent
 
+## Set up with your AI agent
+
+Give this to your AI agent: [agent-ready.md](https://raw.githubusercontent.com/edihasaj/agent/main/agent-ready.md)
+
+```
+Set me up on agent: https://raw.githubusercontent.com/edihasaj/agent/main/agent-ready.md
+```
+
 Portable setup for Edi's coding-agent command line tools. This repository is
 public and contains only reusable instructions, installers, optional MCP
 launchers, and broadly useful skills. Private operations stay in the sibling
