@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -103,6 +103,102 @@ test("keeps the command's exit status and reports busy slots", async (context) =
   assert.equal(status.status, 0, status.stderr);
   assert.match(status.stdout, /^1 of 3 gate slots busy\n {2}slot 1: wieldr gate \(pid \d+, 0 min\)/u);
   assert.equal(ended.code, 143);
+});
+
+// Hold a slot with a raw flock, bypassing gate-slot, so no current holder
+// writes metadata. Prints "ready" once the lock is held.
+async function startRawLock(env, root) {
+  const lock = join(root, "slots", "slot-1.lock");
+  mkdirSync(join(root, "slots"), { recursive: true });
+  const child = spawn("python3", ["-c",
+    "import fcntl, sys, time; f = open(sys.argv[1], 'w'); fcntl.flock(f, fcntl.LOCK_EX); print('ready', flush=True); time.sleep(30)",
+    lock], { env, stdio: ["ignore", "pipe", "pipe"] });
+  let stdout = "";
+  child.stdout.on("data", (chunk) => (stdout += chunk));
+  const done = new Promise((resolveDone) => child.on("close", resolveDone));
+  try {
+    await waitFor("raw lock", () => stdout.includes("ready"));
+    return { child, done };
+  } catch (error) {
+    await stopChild(child, done);
+    throw error;
+  }
+}
+
+async function stopChild(child, done) {
+  if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+  await done;
+}
+
+test("status does not attribute stale metadata to a raw lock holder", async (context) => {
+  const { root, env } = setup(context);
+  const metaPath = join(root, "slots", "slot-1.json");
+  // An earlier gate-slot holder leaves its metadata behind when it exits.
+  const ready = join(root, "ready");
+  const earlier = start(env, ["--slots", "1", "--label", "stale-mock-gate", "--",
+    "/bin/sh", "-c", 'echo ready > "$1"; exec sleep 30', "fixture", ready]);
+  try {
+    await waitFor("earlier command", () => content(ready).trim() === "ready");
+    assert.equal(JSON.parse(content(metaPath)).label, "stale-mock-gate");
+  } finally {
+    await stopChild(earlier.child, earlier.done);
+  }
+
+  // A different holder takes the slot with a raw flock and writes no
+  // metadata, while the stale metadata's PID is a currently alive process.
+  const raw = await startRawLock(env, root);
+  try {
+    const started = Date.now() / 1000 - 3600;
+    writeFileSync(metaPath, JSON.stringify({ pid: process.pid, label: "stale-mock-gate", cwd: root, started }));
+    utimesSync(metaPath, started, started);
+    const status = spawnSync(gateSlot, ["--slots", "1", "--status"], { env, encoding: "utf8" });
+    assert.equal(status.status, 0, status.stderr);
+    assert.match(status.stdout, /^1 of 1 gate slots busy\n/u);
+    assert.match(status.stdout, /owner unavailable/u);
+    assert.doesNotMatch(status.stdout, /stale-mock-gate/u);
+    assert.doesNotMatch(status.stdout, /\(pid /u);
+    assert.doesNotMatch(status.stdout, /\d+ min/u);
+  } finally {
+    await stopChild(raw.child, raw.done);
+  }
+});
+
+test("status reports owner unavailable for malformed metadata on a locked slot", async (context) => {
+  const { root, env } = setup(context);
+  const raw = await startRawLock(env, root);
+  try {
+    writeFileSync(join(root, "slots", "slot-1.json"), "{not json");
+    const status = spawnSync(gateSlot, ["--slots", "1", "--status"], { env, encoding: "utf8" });
+    assert.equal(status.status, 0, status.stderr);
+    assert.match(status.stdout, /^1 of 1 gate slots busy\n/u);
+    assert.match(status.stdout, /owner unavailable/u);
+    assert.doesNotMatch(status.stdout, /not json/u);
+    assert.doesNotMatch(status.stdout, /\(pid /u);
+    assert.doesNotMatch(status.stdout, /\d+ min/u);
+  } finally {
+    await stopChild(raw.child, raw.done);
+  }
+});
+
+test("status ignores damaged live labels and still counts the holder", async (context) => {
+  const { root, env } = setup(context);
+  const path = join(root, "slots", "slot-1.json");
+  const job = start(env, ["--slots", "1", "--label", "active\ntest", "--", "/bin/sleep", "30"]);
+  try {
+    await waitFor("published label", () => content(path).includes("active"));
+    const active = spawnSync(gateSlot, ["--slots", "1", "--status"], { env, encoding: "utf8" });
+    assert.match(active.stdout, /slot 1: active test \(pid /u);
+    const info = JSON.parse(content(path));
+    for (const bad of ["{not json", "[]", JSON.stringify({ ...info, started: "wrong" }),
+      JSON.stringify({ ...info, pid: false }), JSON.stringify({ ...info, label: "two\nlines" })]) {
+      writeFileSync(path, bad);
+      const status = spawnSync(gateSlot, ["--slots", "1", "--status"], { env, encoding: "utf8" });
+      assert.equal(status.status, 0, status.stderr);
+      assert.match(status.stdout, /^1 of 1 gate slots busy\n  slot 1: in use \(owner unavailable\)\n$/u);
+    }
+  } finally {
+    await stopChild(job.child, job.done);
+  }
 });
 
 test("runs from a working directory that was deleted", (context) => {

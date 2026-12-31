@@ -75,6 +75,8 @@ gate-slot --status        # who holds each slot and for how long
   `~/.config/gate-slots/slots`, then one slot per six CPU cores. macbook-server
   is set to 2 and the Studio to 3.
 - A waiting command prints which gates hold the slots once a minute.
+  A busy slot shows `owner unavailable` if the current job has no live label.
+  The slot still counts toward the limit.
 - Slots are kernel file locks in `~/.local/state/gate-slots`, so a crashed holder
   frees its slot immediately.
 - A command already inside a slot (`GATE_SLOT_HELD`) runs directly, so nested

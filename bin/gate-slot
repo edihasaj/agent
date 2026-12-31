@@ -25,12 +25,13 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-from pathlib import Path
 import signal
 import subprocess
 import sys
+import tempfile
 import time
-from typing import List, Optional, Tuple
+from contextlib import ExitStack, suppress
+from pathlib import Path
 
 POLL_SECONDS = 2.0
 NOTICE_SECONDS = 60.0
@@ -40,7 +41,7 @@ def state_dir() -> Path:
     return Path(os.environ.get("GATE_SLOT_DIR") or Path.home() / ".local/state/gate-slots")
 
 
-def slot_count(explicit: Optional[int]) -> int:
+def slot_count(explicit: int | None) -> int:
     if explicit:
         return explicit
     for raw in (os.environ.get("GATE_SLOTS"), read_config()):
@@ -49,14 +50,14 @@ def slot_count(explicit: Optional[int]) -> int:
     return max(1, (os.cpu_count() or 1) // 6)
 
 
-def read_config() -> Optional[str]:
+def read_config() -> str | None:
     try:
         return (Path.home() / ".config/gate-slots/slots").read_text()
     except OSError:
         return None
 
 
-def try_acquire(directory: Path, slots: int) -> Optional[Tuple[int, int]]:
+def try_acquire(directory: Path, slots: int) -> tuple[int, int] | None:
     """Returns (slot, locked file descriptor) for the first free slot, or None."""
     for slot in range(1, slots + 1):
         fd = os.open(directory / f"slot-{slot}.lock", os.O_RDWR | os.O_CREAT, 0o600)
@@ -69,7 +70,48 @@ def try_acquire(directory: Path, slots: int) -> Optional[Tuple[int, int]]:
     return None
 
 
-def holders(directory: Path, slots: int) -> List[dict]:
+def publish_owner(path: Path, info: dict, lease: ExitStack) -> None:
+    """Keep the label locked only for this slot lease. Raw users take just the slot."""
+    try:
+        handle = lease.enter_context(
+            tempfile.NamedTemporaryFile(  # noqa: SIM115 - lease owns it
+                mode="w", dir=path.parent, prefix=f".{path.name}.", delete=False
+            )
+        )
+    except OSError:
+        return
+    try:
+        json.dump(info, handle)
+        handle.flush()
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        os.replace(handle.name, path)
+    except OSError:
+        with suppress(OSError):
+            Path(handle.name).unlink()
+
+
+def current_owner(path: Path) -> dict:
+    """A previous holder can leave a perfectly valid label and even a reused PID."""
+    try:
+        with path.open() as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                return {}
+            except BlockingIOError:
+                info = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(info, dict):
+        return {}
+    label, pid, started = (info.get(key) for key in ("label", "pid", "started"))
+    if (not isinstance(label, str) or not label.strip() or not label.isprintable()
+            or type(pid) is not int or pid <= 0
+            or type(started) not in (int, float) or not 0 < started <= time.time()):
+        return {}
+    return {"label": label, "pid": pid, "started": started}
+
+
+def holders(directory: Path, slots: int) -> list[dict]:
     """Slots whose lock is held, with what their holder recorded."""
     held = []
     for slot in range(1, slots + 1):
@@ -85,20 +127,18 @@ def holders(directory: Path, slots: int) -> List[dict]:
             pass
         finally:
             os.close(fd)
-        try:
-            info = json.loads((directory / f"slot-{slot}.json").read_text())
-        except (OSError, ValueError):
-            info = {}
-        held.append({"slot": slot, **info})
+        held.append({"slot": slot, **current_owner(directory / f"slot-{slot}.json")})
     return held
 
 
 def describe(entry: dict) -> str:
-    minutes = int((time.time() - float(entry.get("started", time.time()))) // 60)
-    return f"slot {entry['slot']}: {entry.get('label', '?')} (pid {entry.get('pid', '?')}, {minutes} min)"
+    if "label" not in entry:
+        return f"slot {entry['slot']}: in use (owner unavailable)"
+    minutes = int((time.time() - entry["started"]) // 60)
+    return f"slot {entry['slot']}: {entry['label']} (pid {entry['pid']}, {minutes} min)"
 
 
-def parse(argv: List[str]) -> Tuple[Optional[int], Optional[str], bool, List[str]]:
+def parse(argv: list[str]) -> tuple[int | None, str | None, bool, list[str]]:
     slots, label, status = None, None, False
     index = 0
     while index < len(argv):
@@ -133,7 +173,7 @@ def current_directory() -> str:
         return "(deleted directory)"
 
 
-def main(argv: List[str]) -> int:
+def main(argv: list[str]) -> int:
     try:
         explicit, label, status, command = parse(argv)
     except ValueError as error:
@@ -167,8 +207,14 @@ def main(argv: List[str]) -> int:
     slot, fd = acquired
     if time.time() - waited > POLL_SECONDS:
         print(f"gate-slot: got slot {slot} after {int(time.time() - waited)}s", file=sys.stderr, flush=True)
-    info = {"pid": os.getpid(), "label": label, "cwd": current_directory(), "started": time.time()}
-    (directory / f"slot-{slot}.json").write_text(json.dumps(info))
+    with os.fdopen(fd, "rb"), ExitStack() as lease:
+        label = "".join(char if char.isprintable() else " " for char in label).strip()
+        info = {"pid": os.getpid(), "label": label, "cwd": current_directory(), "started": time.time()}
+        publish_owner(directory / f"slot-{slot}.json", info, lease)
+        return run_command(command, slot)
+
+
+def run_command(command: list[str], slot: int) -> int:
     environment = {**os.environ, "GATE_SLOT_HELD": str(slot)}
     try:
         child = subprocess.Popen(command, env=environment, start_new_session=True)
@@ -185,7 +231,6 @@ def main(argv: List[str]) -> int:
     for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(signum, forward)
     code = child.wait()
-    os.close(fd)
     return 128 - code if code < 0 else code
 
 
