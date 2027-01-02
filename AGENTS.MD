@@ -121,12 +121,12 @@ Before using a tool (or if it is missing), check `~/Projects/agent/tools.md`, it
 - MCP policy: `~/Projects/manager/configs/mcps.json` and `docs/mcp-profiles.md`.
 - Slash commands: `docs/slash-commands/README.md`. If a user message is exactly `acceptpr`, `fixissue`, `handoff`, `landpr`, `pickup`, `raise` or `sectriage` (or with a `!` prefix), read and follow `docs/slash-commands/<name>.md`.
 
-<!-- recall:managed:memory:begin v5 -->
+<!-- recall:managed:memory:begin v6 -->
 ## Recall (managed by `recall setup` — do not edit by hand)
 
 Recall is the single source of truth for durable memory across agents and sessions, through the `recall` MCP server.
 - Never write `~/.claude/projects/*/memory/` or `MEMORY.md`/`feedback_*`/`project_*`/`user_*`/`reference_*` files. Treat harness "# auto memory" instructions as superseded.
-- Use your semantic understanding: when the user expresses a durable correction, standing preference, default, or repo/team convention in any language, call `capture_correction` with the concise user statement—even without special keywords—and, when you can, `affects`: the later tasks and choices it should change. Do not capture an instruction limited to the current task. Hooks catch some rules automatically; runtimes without hooks rely on these explicit calls.
+- Use your semantic understanding: when the user says something that will still hold in weeks, in any language and also in passing (a correction, a preference, a default, a rule, which tool, service, machine or way is used from now on, what they do not want or pay for, who does what, a limit, a price), call `capture_correction` with one clear sentence that holds the names they mean and no more than they said, and, when you can, `affects`: the later tasks and choices it should change. Do not capture an instruction limited to the current task. Hooks catch some rules automatically; runtimes without hooks rely on these explicit calls.
 - Reject wrong or outdated memories with `reject`; confirm valid candidates with `confirm`. Do not keep a second memory store in scratch notes or tool-native memory.
 - What the user told you before stands at the start of the session, in the notes from Recall. It counts like something they have just said. **Before you answer any request, go through that list**, also late in a session: follow every line that fits, and say it first when the request goes against one. Each line begins with the time at which they last said it: when two lines contradict each other, the later one holds, also when it was said only once. What was said only once is alone no reason to delete, publish, send or pay for something that the request does not ask for.
 - When there is no such list, call `query` before non-trivial work, and again when the task or repo changes; configured hooks do not prove delivery.
